@@ -379,57 +379,6 @@ def calculate_coverage_after_ai(country_dir: Path, iso_code: str, baseline_cover
         print(f"  Warning: Could not calculate after-AI coverage for {iso_code}: {e}")
         return str(baseline_coverage)
 
-def get_baseline_coverage(iso_code: str) -> float:
-    """Calculate baseline coverage from JHU + WHO data using fixed 1970-present range"""
-    try:
-        import pandas as pd
-        from pathlib import Path
-        from datetime import datetime
-        
-        # Get the data directory for this country
-        base_path = Path('/Users/johngiles/Library/CloudStorage/OneDrive-Bill&MelindaGatesFoundation/Projects/MOSAIC/ai-cholera-data-mining')
-        country_dir = base_path / 'data' / iso_code
-        
-        # Fixed date range: 1970 to present
-        min_year = 1970
-        current_year = datetime.now().year
-        total_months = (current_year - min_year + 1) * 12
-        
-        # Collect covered months from BASELINE sources only (JHU + WHO)
-        baseline_covered_months = set()
-        for data_file in ['cholera_data_jhu.csv', 'cholera_data_who.csv']:
-            file_path = country_dir / data_file
-            if file_path.exists():
-                try:
-                    df = pd.read_csv(file_path)
-                    if not df.empty and 'TL' in df.columns:
-                        for date_str in df['TL'].dropna():
-                            try:
-                                date = pd.to_datetime(date_str)
-                                baseline_covered_months.add((date.year, date.month))
-                            except:
-                                continue
-                except:
-                    continue
-        
-        if not baseline_covered_months:
-            return 0.0
-        
-        # Count only months within the standard range
-        covered_in_range = len([m for m in baseline_covered_months if 1970 <= m[0] <= current_year])
-        
-        # Calculate percentage
-        if total_months > 0:
-            return round((covered_in_range / total_months) * 100, 1)
-        else:
-            return 0.0
-            
-    except Exception as e:
-        print(f"  Warning: Could not calculate baseline coverage for {iso_code}: {e}")
-        return 0.0
-
-# REMOVED: generate_auto_notes function no longer needed as notes column has been removed from dashboard
-
 def load_existing_csv(csv_file: Path) -> Dict[str, Dict]:
     """Load existing CSV file and preserve manual notes"""
     existing_data = {}

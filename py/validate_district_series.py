@@ -94,8 +94,14 @@ def main():
                                                  or al2.get((iso, "", raw, ""))):
                     missing.add((prov, raw))
         if missing:
-            errors.append(f"{iso}: {len(missing)} (province, district) pairs have no alias row, "
-                          f"e.g. {sorted(missing, key=str)[:4]}")
+            msg = (f"{iso}: {len(missing)} (province, district) pairs have no alias row, "
+                   f"e.g. {sorted(missing, key=str)[:4]}")
+            # A local-only country's aliases live in the git-ignored local/ folder, so a
+            # clone without it cannot resolve them; that is expected, not a defect.
+            if iso in bdw.LOCAL_ONLY and not (bdw.SUB_DIR / "local" / f"adm2_aliases_{iso}.csv").exists():
+                warns.append(msg + " (local-only aliases not present on this machine)")
+            else:
+                errors.append(msg)
 
     for iso in targets:
         p = BASE / "data" / iso / f"cholera_adm2_weekly_{iso}.csv"

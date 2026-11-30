@@ -21,6 +21,44 @@
 
 ---
 
+### **Using the data**
+
+```bash
+git clone https://github.com/InstituteforDiseaseModeling/ai-cholera-data-mining.git
+pip install -r requirements.txt   # only needed to rebuild or plot; the CSVs need nothing
+```
+
+Everything is in `data/{ISO}/` (ISO3 code, e.g. `data/MOZ/`). The weekly series are the
+ready-to-use products; the observation files are their inputs.
+
+| File | Level | What it is |
+|---|---|---|
+| `cholera_weekly_{ISO}.csv` | national | weekly suspected cases and deaths (40 countries) |
+| `cholera_adm1_weekly_{ISO}.csv` | province / region / county | weekly series per ADM1 unit (40 countries) |
+| `cholera_adm2_weekly_{ISO}.csv` | district (ADM2; DR Congo: health zones) | weekly series per district (38 countries; none for Gambia or Kenya) |
+| `cholera_data_jhu.csv`, `cholera_data_who.csv`, `cholera_data_ai.csv` | any | source observations (JHU database, WHO dashboard, AI-collected), one row per reported period |
+| `metadata_*.csv` | - | the source behind each observation (`source_index` in the data = `Index` here) |
+
+Reading the weekly files:
+- `sCh` = suspected cases. In the sub-national files a missing week means no data, not zero.
+  The national files fill weeks with no source as `assumed_zero` (`source` = `none`); drop
+  those rows if you want only weeks backed by a source.
+- `disaggregation_method`: `observed` = reported for that week; `fourier_*` = a multi-week
+  total spread over its weeks with a seasonal template; `documented_zero` = a source states
+  no cases; `inferred_zero` = an explicit zero without documented absence (e.g. JHU annual
+  zeros), weaker evidence. Filter on
+  it if you only want reported weekly counts.
+- `source_span_days` = length of the original report a spread week came from.
+- Sub-national series are built only from counts reported at that level (never downscaled
+  from national), so they need not sum to the national series; `cholera_adm1_reconciliation_{ISO}.csv`
+  compares them week by week, and `cholera_adm*_unallocated_{ISO}.csv` lists rows that could not be placed.
+- Units and names: `reference/subnational/adm1_units.csv`, `adm2_units.csv` (current boundaries for all years).
+- Method and known limits: `docs/technical/subnational-weekly-series-plan.md`,
+  `docs/technical/district-weekly-series-scope.md`.
+
+Nepal and Bangladesh (`data/NPL/`, `data/BGD/`) are pilot countries outside the 40-country
+MOSAIC set. The AI-collected data are not yet validated by human experts: verify before use.
+
 ### **Abstract**
 
 This project addresses a critical gap in global cholera surveillance by using the Anthropic Opus 4 LLM to code an advanced agentic AI workflow to systematically mine, validate, 
@@ -221,11 +259,12 @@ ai-cholera-data-mining/
 ├── setup.sh                       # Automated setup script (NEW)
 ├── data/                           # Country-specific data and logs
 │   └── {ISO_CODE}/
-│       ├── cholera_data.csv       # Integrated baseline + AI enhancements
-│       ├── metadata.csv           # Source documentation (dual-reference)
-│       ├── agentic_workflow_{ISO}.txt  # Country-specific 6-agent workflow
-│       ├── search_protocol_{ISO}.txt   # Country-specific search protocol
-│       ├── search_log_agent_*.txt # Individual agent logs (1-6)
+│       ├── cholera_weekly_{ISO}.csv        # National weekly series
+│       ├── cholera_adm1_weekly_{ISO}.csv   # Province weekly series
+│       ├── cholera_adm2_weekly_{ISO}.csv   # District weekly series
+│       ├── cholera_data_{jhu,who,ai}.csv   # Source observations by layer
+│       ├── metadata_{jhu,who,ai}.csv       # Source documentation (dual-reference)
+│       ├── search_log_agent_*.txt # Individual agent logs (1-7)
 │       └── search_report.txt      # Final summary report
 ├── dashboard/                      # Real-time progress tracking
 │   ├── completion_checklist.csv   # Automated country status tracking
