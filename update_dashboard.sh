@@ -7,6 +7,8 @@
 # - 3-source timeline coverage plots (with synchronized date ranges)
 # - Coverage barplot (percentage of months with observations by source)
 # - Coverage heatmaps (national and sub-national data visualization)
+# - Province and district weekly series, their figures, and the monthly JSON
+#   behind the dashboard's Subnational tab (dashboard/subnational/)
 # - Timeline week counts data (embedded in dashboard)
 # - All data source embedding (AI-mined, WHO, and JHU data)
 # - Dashboard HTML with all embedded data
@@ -19,41 +21,44 @@
 # Enable strict error handling
 set -euo pipefail
 
+# Publishing is OPT-IN (see the note above the publish step at the end).
+PUBLISH=0
+for arg in "$@"; do
+    case "$arg" in
+        --publish) PUBLISH=1 ;;
+    esac
+done
+
 # ---------------------------------------------------------------- coalescing --
-# The runner calls this after EVERY country, serialised by `py/with_lock.py
-# dashboard`. A rebuild takes ~7 min; on 2026-11-16 short recency countries
-# finished every 2-3 min, so finished countries queued for the lock (38 min
-# deep) and held their parallel slots, leaving 3 of 10 slots collecting.
+# The runner calls this after EVERY country, serialised by the dashboard lock
+# (py/rebuild_dashboard.py, through py/with_lock.py). A rebuild takes ~7 min; on
+# 2026-11-16 short recency countries finished every 2-3 min, so finished
+# countries queued for the lock (38 min deep) and held their parallel slots,
+# leaving 3 of 10 slots collecting.
 #
 # Every queued rebuild after the first is redundant: a rebuild that STARTED
 # after this request was queued reads the disk after that country's data was
-# written, so it already contains it. So: when invoked under with_lock, take
-# the time the lock was requested (the with_lock process's start), and skip if
-# a rebuild has started since. Manual invocations (parent is not with_lock) are
-# never skipped. A failed rebuild clears its stamp so waiters do not skip it.
+# written, so it already contains it. So, under the dashboard lock: skip if a
+# rebuild that started after this request was queued (WITH_LOCK_QUEUED_AT, from
+# py/with_lock.py) has since SUCCEEDED. The stamp holds the start time of the
+# last successful rebuild and is written only after this run passes validation,
+# so a rebuild that fails or is killed - even by SIGKILL - never lets a waiter
+# skip. Seconds are whole, so "started after" is strict: a rebuild that started
+# in the same second the request was queued does not count. Runs without the
+# lock, and --publish runs, are never skipped.
 DASH_STAMP="reference/.dashboard_rebuild_started"
-if ps -o command= -p "$PPID" 2>/dev/null | grep -q "with_lock.py dashboard"; then
-    queued_at=$(python3 - "$PPID" <<'PYEOF'
-import subprocess, sys, time
-et = subprocess.run(["ps", "-o", "etime=", "-p", sys.argv[1]], capture_output=True, text=True).stdout.strip()
-days = 0
-if "-" in et:
-    d, et = et.split("-", 1); days = int(d)
-parts = [int(x) for x in et.split(":")]
-while len(parts) < 3:
-    parts.insert(0, 0)
-h, m, s = parts
-print(int(time.time() - (days * 86400 + h * 3600 + m * 60 + s)))
-PYEOF
-)
+REBUILD_START=""
+clock() { date -r "$1" '+%H:%M:%S' 2>/dev/null || date -d "@$1" '+%H:%M:%S' 2>/dev/null || echo "$1"; }  # BSD, GNU
+if [[ "${WITH_LOCK_NAME:-}" == "dashboard" && "${WITH_LOCK_QUEUED_AT:-}" =~ ^[0-9]+$ ]]; then
+    queued_at="$WITH_LOCK_QUEUED_AT"
     last_start=$(cat "$DASH_STAMP" 2>/dev/null || echo 0)
-    if [[ "$queued_at" =~ ^[0-9]+$ && "$last_start" =~ ^[0-9]+$ ]] && (( last_start >= queued_at )); then
-        echo "coalesced: a rebuild started at $(date -r "$last_start" '+%H:%M:%S'), after this request was queued at $(date -r "$queued_at" '+%H:%M:%S'); it already includes this data - skipping"
+    if [[ "$PUBLISH" -ne 1 && "$last_start" =~ ^[0-9]+$ ]] && (( last_start > queued_at )); then
+        echo "coalesced: a rebuild that started at $(clock "$last_start"), after this request was queued at $(clock "$queued_at"), has succeeded and already includes this data - skipping"
         exit 0
     fi
-    date +%s > "$DASH_STAMP"
-    trap 'rm -f "$DASH_STAMP"' ERR
+    REBUILD_START=$(date +%s)
 fi
+unset WITH_LOCK_NAME WITH_LOCK_QUEUED_AT
 
 # Function to check if Python package is available
 check_python_package() {
@@ -180,6 +185,17 @@ if ! python py/plot_district_series.py > /dev/null; then
 fi
 echo "✅ District weekly series built, validated and plotted (figures/district/)"
 
+# Subnational tab data: monthly JSON of the national, province and district
+# series (dashboard/subnational/). After both builds and both sets of figures:
+# the export records content hashes of the weekly CSVs and PNGs it links to.
+# Local-only district series (Kenya) are never exported.
+echo ""
+echo "🧭 Exporting subnational tab data..."
+if ! python py/export_subnational_dashboard.py; then
+    echo "❌ ERROR: Subnational dashboard export failed"
+    exit 1
+fi
+
 # Completion checklist, dual timeline plots (generate_dual_timeline_plots.py)
 # and the embedded data blobs in dashboard.html.
 echo ""
@@ -223,6 +239,11 @@ if ! python py/validate_dashboard.py; then
     exit 1
 fi
 
+# This rebuild succeeded: record when it started, for coalescing (see the top).
+if [[ -n "$REBUILD_START" ]]; then
+    echo "$REBUILD_START" > "$DASH_STAMP.tmp" && mv -f "$DASH_STAMP.tmp" "$DASH_STAMP"
+fi
+
 # Embed all data sources (AI-mined, WHO, JHU) with error handling
 # TEMPORARILY DISABLED: embed_all_data.py is corrupting the dashboard structure
 # echo ""
@@ -247,13 +268,7 @@ echo ""
 #
 # Local regeneration is always safe and always runs. To publish:
 #     bash update_dashboard.sh --publish
-PUBLISH=0
-for arg in "$@"; do
-    case "$arg" in
-        --publish) PUBLISH=1 ;;
-    esac
-done
-
+# (PUBLISH is read from the arguments at the top.)
 if [[ "$PUBLISH" -ne 1 ]]; then
     echo "✅ Dashboard regenerated locally."
     echo "   Not committed or pushed. Re-run with --publish to publish to GitHub Pages."
@@ -275,6 +290,43 @@ safe_git_add "dashboard/country_status.html"
 safe_git_add "figures/dashboard/"
 # Stage weekly CSVs (generated per-country by build_weekly_timeseries.py)
 find data -name "cholera_weekly_*.csv" -exec git add {} \; 2>/dev/null || true
+# Subnational tab: its monthly JSON, and the province and district weekly CSVs,
+# unit lists and figures it is built from or links to (all rebuilt above; the
+# export's input digest covers them, so they are published together).
+# Local-only district outputs (py/local_only.py: Kenya's line-list series) are
+# skipped here, are gitignored, and are refused by the check below.
+safe_git_add "dashboard/subnational/"
+safe_git_add "reference/subnational/adm1_units.csv"
+safe_git_add "reference/subnational/adm2_units.csv"
+subnat_csvs=$(find data -mindepth 2 -maxdepth 2 -name "cholera_adm[12]_weekly_*.csv" | sort)
+set +e
+local_csvs=$(printf '%s\n' "$subnat_csvs" | python3 py/local_only.py --stdin)
+rc=$?
+set -e
+if (( rc == 2 )); then
+    echo "❌ ERROR: py/local_only.py could not check the subnational files - NOT publishing."
+    exit 1
+fi
+while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    if [[ -n "$local_csvs" ]] && grep -qxF -- "$f" <<< "$local_csvs"; then
+        echo "🔒 Not staging local-only $f"
+        continue
+    fi
+    git add -- "$f" 2>/dev/null || echo "⚠️  Warning: could not stage $f, skipping"
+done <<< "$subnat_csvs"
+safe_git_add "figures/province/"
+safe_git_add "figures/district/"
+set +e
+staged_local=$(python3 py/local_only.py --staged)
+rc=$?
+set -e
+if (( rc != 0 )); then
+    [[ -n "$staged_local" ]] && printf '%s\n' "$staged_local"
+    echo "❌ ERROR: local-only district data is staged (listed above), or the check could not run - NOT publishing."
+    echo "   Unstage it with: git restore --staged <file>"
+    exit 1
+fi
 
 # Check if there are changes to commit
 if git diff --staged --quiet; then
@@ -292,6 +344,20 @@ else
         exit 1
     fi
     echo "✅ Changes committed successfully"
+
+    # Never push a commit that carries a local-only file: a commit made with
+    # --no-verify (or by a tool that skips hooks) would otherwise go out with
+    # this one. The pre-push hook checks the same, if it is installed.
+    set +e
+    unpushed_local=$(python3 py/local_only.py --unpushed)
+    rc=$?
+    set -e
+    if (( rc != 0 )); then
+        [[ -n "$unpushed_local" ]] && printf '%s\n' "$unpushed_local"
+        echo "❌ ERROR: unpushed commits carry local-only files (listed above), or the check could not run - NOT pushing."
+        echo "   The dashboard commit is made locally; remove those files from the commits, then push."
+        exit 1
+    fi
 
     # Push to GitHub with error handling
     echo "🚀 Pushing dashboard updates to GitHub..."

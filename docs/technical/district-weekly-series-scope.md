@@ -84,8 +84,10 @@ MoH / KEMRI record-level data in a private repository.
 - **Weeks left out:** `conflict_bracketed` weeks, whose dates are random within a
   bracket.
 - **Kept local:** every Kenya district output (`data/KEN/cholera_adm2_*`,
-  `figures/district/countries/district_series_KEN.png`) is git-ignored and
-  blocked by a local `.git/hooks/pre-commit` guard.
+  `figures/district/countries/district_series_KEN.png`) is git-ignored, and the
+  git hooks in `py/hooks/` refuse to commit or push it, or a copy of it. The
+  rules are in `py/local_only.py`; see the Local-only data section of
+  `docs/technical/dashboard-system.md`.
 - **Excluded from shared outputs:** the shared district summary and figures, and
   any published page. Never commit, push or publish these.
 

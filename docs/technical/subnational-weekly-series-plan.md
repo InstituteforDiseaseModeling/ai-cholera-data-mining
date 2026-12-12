@@ -2,7 +2,9 @@
 
 Status: **implemented 2026-11-25** for all 40 MOSAIC countries (pilots NPL/BGD
 out of scope). Runs on every `bash update_dashboard.sh` (build, validate, figures),
-right after the national weekly series. The figures are not on the dashboard page.
+right after the national weekly series. The dashboard shows the series as monthly
+totals on its Time Series: Subnational tab (`py/export_subnational_dashboard.py`),
+and Methods section 7 there summarises this method.
 
 | Command | Purpose |
 |---|---|

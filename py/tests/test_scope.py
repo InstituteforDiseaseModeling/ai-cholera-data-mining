@@ -15,6 +15,8 @@ def test_mosaic_is_forty_and_excludes_pilots():
 
 def test_npl_is_pilot_only():
     assert scope.pilot_isos() == ["BGD", "NPL"]
+    # for displays: the order the pilots were added
+    assert scope.pilot_order() == ["NPL", "BGD"]
     assert scope.is_pilot("NPL") and scope.in_scope("NPL")
 
 

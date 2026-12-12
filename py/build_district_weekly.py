@@ -61,8 +61,9 @@ EXCLUDE = set()   # DRC was excluded 2026-11-25 to 2026-11-27; now built at heal
 # aggregates (Kenya MoH / KEMRI record-level data in a private repository). Its
 # outputs are git-ignored (.gitignore, .git/hooks/pre-commit), excluded from the
 # shared summary and from the shared figures, and must never be pushed or
-# published. Decision 2026-11-25.
-LOCAL_ONLY = {"KEN"}
+# published. Decision 2026-11-25. The set and the path rules live in
+# py/local_only.py, which the publish steps also use.
+from local_only import LOCAL_ONLY  # noqa: E402
 SLOT_DISTRICTS = {"UGA", "MWI"}   # countries whose districts sit in the province slot in every era
 # (era-specific slot districts, e.g. BDI Rumonge before 2015, are in adm2_slot_districts.csv)
 MAX_SPREAD_DAYS = None   # None = spread every multi-week total (as the province/national builds)

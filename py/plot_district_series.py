@@ -81,8 +81,8 @@ def overview(frames, n_units, names):
     ax.set_axisbelow(True)
     ax.set_title("District-level weekly cholera series: district-weeks by evidence type",
                  loc="left", pad=24)
-    ax.text(0, 1.012, "Ranked by reported positive district-weeks. DRC is province-level only; "
-            "Kenya (local-only line-list data) is not shown.",
+    ax.text(0, 1.012, "Ranked by reported positive district-weeks. DRC's districts are its health "
+            "zones; Kenya (local-only line-list data) is not shown.",
             transform=ax.transAxes, fontsize=8, color=pps.INK2)
     ax.legend(loc="lower right", frameon=False, fontsize=8)
     out = FIG / "district_coverage_overview.png"
