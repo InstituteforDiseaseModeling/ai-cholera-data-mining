@@ -1,0 +1,753 @@
+=== AGENT 2 INITIALIZATION (Geographic Expansion Specialist) ===
+Country: Bangladesh (BGD) - PILOT (rules: country_notes in ./reference/country_profiles.json; plan docs/technical/bangladesh-pilot-plan.md)
+Start: 2026-11-22 (session start; unattended inside orchestrator)
+Status: INITIALIZED
+
+=== PRE-SEARCH READING ===
+Read: ./templates/template_search_protocol.txt; ./data/BGD/workflow_state.json (orchestrator decisions D1-D6, gate after Agent 1 PASS);
+      ./data/BGD/search_log_agent_1.txt (all 12 batches, COUNT-BASIS EVIDENCE blocks, FINAL STATE); docs/technical/bangladesh-pilot-plan.md;
+      ./reference/country_profiles.json (BGD); ./reference/priority_sources_pilot.txt (BGD block); ./reference/count_basis/BGD.csv (13 entries);
+      ./reference/pilot/effective_surveillance_gaps_detailed.csv (BGD rows; read-only, D4 - not regenerated).
+Cross-country queue: python3 -I -B py/xref_harvest.py queue BGD -> "BGD: 0 open candidates from 0 documents" (no LOG_SUBNATIONAL leads).
+Existing state: ./data/BGD/cholera_data_ai.csv Index 1-86 (79 live, 7 retracted); ./data/BGD/metadata_ai.csv Index 1-93 (35, 82 Superseded);
+      ./data/BGD/sentinel_positivity_ai.csv rows 1-174; ./data/BGD/cholera_presence_ai.csv rows 1-6.
+Validator at start: python py/validate_quality.py BGD -> exit 0, ERROR 0, WARN 19 (14 pilot_count_basis_missing, 4 same_period_conflict, 1 multiyear_aggregate).
+Gap rows (pilot file): 1980-01-01..1982-12-31 (1096d, historical); 2013-11-01..2014-04-30 (181d); 2013-01-01..2013-04-30 (120d); 2026-10-01..2026-11-22 (53d, recent).
+Yield rule (D1): a query is successful if it produced >=1 new row in ./data/BGD/cholera_data_ai.csv OR ./data/BGD/sentinel_positivity_ai.csv.
+Agent 2 priorities (orchestrator brief): A Cox's Bazar camps 2017-2026 sub-national; B district outbreak investigations with cholera-specific counts;
+      C sentinel site-level positivity 2014-2025; D division/district DHIS2/Health Bulletin A00 (clinical label); E historical sub-national 1970s-1990s.
+Double-counting rule: any sub-national row in a period with a national SEAR::BGD row carries "Provincial subset - do not sum with national row".
+Downloads: cache/BGD_agent2/<name>/ (one new dir each); scripts: cache/BGD_agent2_scripts/. Revisions: py/revise_observation.py --agent 2.
+Not done by this agent: edits to ./reference/count_basis/BGD.csv (D3), gap-file regeneration (D4), xref global commands, dashboard, git.
+
+=== BATCH 1 | PHASE 1 (broad discovery, sub-national: Cox's Bazar EWARS archive 2017-2023, historical division/district tables, district outbreak news) | BGD ===
+Completed: 2026-11-22 ~21:10
+Gap targeted : priority A (Cox's Bazar 2017-2023 weekly/epi-week), E (historical sub-national 1986, 1988-89), B (district outbreaks 2016-2025), C/D (sentinel sites, DHIS2 districts)
+Queries      : 20
+  B1Q1  [WHO/Humanitarian] WHO Cox's Bazar 'Mortality and Morbidity Weekly Bulletin' vol 1-9 (15 Oct-24 Dec 2017; EWARS archive listing, cache/BGD_agent2/mmwb2017)
+        -> AWD only (e.g. 'acute watery diarrhoea (65 092 cases'); no cholera-specific count. No row.
+  B1Q2  [WHO SEARO archive re-mine] SEARO Health Situation 1986 country profile, DGHS 'COMMUNICABLE DISEASES, BY ADMINISTRATIVE DIVISION, 1986' page image
+        (cache/NPL_agent4/searo_hs_prof86/hi/p-017.png, printed p.131): 'Suspected cholera' Chittagong A 504 D 6, Dhaka A 5 D 0, Khulna/Rajshahi blank, Total 509/6
+        -> AI rows 87 (SEAR::BGD::Chattogram 504/6; legacy Chittagong Division incl. present Sylhet) and 88 (SEAR::BGD::Dhaka 5/0; legacy Dhaka incl. Mymensingh).
+        National row Index 3 revised (append-note, --agent 2): 'National total - equals the sum of the divisional rows ... do not sum'. SUCCESS
+  B1Q3  [Historical/Academic re-mine] Siddique et al. 1992 JDDR (metadata Index 62) Table II 'Distribution of Vibrio cholerae 01 by Biotype and Region:
+        Bangladesh Sep 1988 - May 1989', read from page image (cache/BGD_agent1/ikr_siddique1992/hi/p-3.png; OCR had lost district names); all 24 rows
+        re-checked against the printed Rate/1000 column; totals 2,386 swabs / 167 classical / 784 El Tor verified -> sidecar rows 175-198 (24 districts,
+        ECPP epidemic-investigation rectal swabs; = district split of sidecar rows 161-162, noted 'do not sum'). Table III 1991 regions (North-west/North-east/
+        Mid-west) not entered: regions are not administrative units. SUCCESS
+  B1Q4  [WHO/Humanitarian] EWARS Epidemiological Highlights 2018 W1-W52 (52 PDFs, cache/BGD_agent2/ewars2018) -> AWD counts only; cholera only qualitative
+        ('cluster of RDT positive suspected cholera cases' W44; '2 AWD case-patients with positive RDT' investigated W18 - not a weekly count). No row.
+  B1Q5  [WHO/Humanitarian] EWARS 2019 W1-W52 (51 PDFs, cache/BGD_agent2/ewars2019) -> weekly 'AWD RDT positive' counts stated in Highlights for W46 19,
+        W47 21, W48 24, W49 10, W50 13, W52 2 (W51 'No RDT positive case' - zero, not recorded; W39-W44 counts only in charts) -> AI rows 89-94
+        (SEAR::BGD::Chattogram::Cox's Bazar; sCh = RDT-positive AWD = cholera suspects; sources Index 94-99). W12/W23 alert counts skipped (period ambiguous). SUCCESS
+  B1Q6  [Humanitarian] ReliefWeb API BGD 'WHO Cox's Bazar situation report cholera' from 2024-06 (4 hits) -> November 2024 sitrep (rw 4120478): only
+        '62 cholera RDT-positive samples ... underwent culture and sensitivity testing, with all post-test results returning negative' (ambiguous). No row.
+  B1Q7  [Official/Academic] Kabir et al. 2025 PLoS One (metadata Index 75) supplementary S1 (cache/BGD_agent2/kabir2025_supp): Suppl. Table 16 district-wise
+        'Cholera' (ICD-10 A00 group) for 64 districts, 2017-2022 pooled (2020 = no data), total 86,833. NOT ENTERED (decision): 6-year pooled aggregate with a
+        missing year is not a usable observation period; authors warn of 'overrepresentation ... in certain districts and divisional facilities where healthcare
+        facilities are mostly located' (e.g. Dhaka 205 vs Chapainawabganj 8,721); 64 multi-year rows would add 64 multiyear WARNs; national DHIS2 rows 81-85 already
+        carry the stream. Suppl. Table 13 (subcodes by year) logged as COUNT-BASIS EVIDENCE below. Also not entered: BBS district dataset (Chowdhury & Rahman 2025
+        GitHub) - paper reports mean imputation; imputed cells not identifiable. No row.
+  B1Q8  [Academic/Regional] WebSearch O139 Bengal epidemic 1992-93 district counts (Khulna/Satkhira/Bagerhat/Barisal/Teknaf) -> MMWR/Cambridge items, national
+        approximations only ('more than 10,000 cases and 500 deaths'). No row.
+  B1Q9  [Academic re-mine] Khan AI et al. 2023 Front Public Health (Index 39) for district lab results -> only the Barishal-division total already on file;
+        its Table 1 outbreak counts are diarrhoea (media), not cholera. No row.
+  B1Q10 [WHO/Humanitarian] EWARS 2020 W1-W53 (cache/BGD_agent2/ewars2020) -> 'AWD RDT positive case' statements W3, W4, W5, W6 (host community Teknaf, 1 each)
+        and W10 (camps, 1) -> AI rows 95-98 (SEAR::BGD::Chattogram::Cox's Bazar::Teknaf) and 99 (Cox's Bazar). Sources Index 100-104. SUCCESS
+  B1Q11 [WHO/Humanitarian] EWARS 2021 W1-W52 (cache/BGD_agent2/ewars2021): cumulative YTD 'Cholera RDT positive/culture cases' with culture-confirmed counts every
+        week; entered quarter-point cumulative snapshots W13 13/2, W26 84/27, W40 295/117 (AI rows 102-104, same start 2021-01-04, nested chain, final = Index 20)
+        and explicit weekly counts W49 2, W51 4 (1 culture-confirmed), W52 1 (rows 105-107); W1-2021 bulletin's 2020 culture split 'Specifically, 5 became
+        confirmed by culture - 2 from Ukhiya Host, 1 from Teknaf host and 2 from Refugees' -> rows 100 (::Ukhia cCh 2) and 101 (::Teknaf cCh 1). Sources Index
+        105-110 (+ Index 22 reused for W52). SUCCESS
+  B1Q12 [WHO/Humanitarian] EWARS 2022 W45-W49 and 2023 W34-W43 (8 PDFs on the archive page) -> only cumulative YTD restatements (2022: 161-167; 2023: 124-141)
+        of rows already on file (Index 43-44). No row.
+  B1Q13 [Linguistic bn] WebSearch 'কলেরার জীবাণু শনাক্ত নমুনা পরীক্ষায় আইইডিসিআর জেলা হাসপাতাল রোগী' -> Daily Star 22 Apr 2021 (Index 111): IEDCR team in Barguna
+        1-14 March 2021, cholera RDT on 20 stool samples, V. cholerae in 3 -> sidecar row 199 (SEAR::BGD::Barishal::Barguna). BITID Chattogram Aug 2022 (Bangla
+        Tribune; daily 7/22, 10/18) is a subset of sidecar row 125 - not entered. SUCCESS
+  B1Q14 [Regional/News] WebSearch ProMED 'Cholera, diarrhea and dysentery update' Bangladesh district 2016-2019 -> no ProMED items; RTSL 7-1-7 case study of
+        the Mar-Apr 2023 Cox's Bazar outbreak ('31 confirmed cases' in the week to 1 April) duplicates JHU 21562 daily rows. No row.
+  B1Q15 [Official/Technical] WebSearch IEDCR annual report sentinel cholera surveillance + WebFetch IEDCR AWD dashboard (surveillance.iedcr.gov.bd/awd) ->
+        dashboard renders no data (placeholder text; AJAX). Sampling fact: '12 sites ... 20 samples/week/site and enhanced surveillance (4 sites)'. No row.
+  B1Q16 [Humanitarian] WebSearch IFRC DREF Bangladesh cholera -> no cholera DREF; MDRBD018/031/035/036/040 cover AWD/dengue/floods. No row.
+  B1Q17 [Institutional] IKR search 'cholera outbreak district investigation' (1,547 hits, 40 screened) -> Faruque 1984 BMRC Bull (makeshift hospital),
+        Faruque & Eusof 1986 Trop Doct, Faruque SM 1999 JCM (O139 north-central outbreak): all restricted (11,785-byte page); JCM 1999 PMC84761 has no full text. No row.
+  B1Q18 [Academic] PMC8687068 'Clinical Cholera Surveillance Sensitivity in Bangladesh' -> seroincidence/model estimates only (sites in a supplement). No row.
+  B1Q19 [News] WebSearch Daily Star district 'cholera' outbreaks 2005-2010 -> diarrhoea reports (Gopalganj, Chapainawabganj, Mymensingh: AWD, not cholera);
+        Observer (Laxmipur, Jan 2025: '77 cholera patients' in a child ward on one day = local label for winter diarrhoea, not entered); bdnews24 Aug 2026 OCV
+        launch (no counts). No row.
+  B1Q20 [Academic] Europe PMC district-site V. cholerae isolation studies 2005-2026 (69 hits) -> PMC6125298 (30 index cholera patients, Bakerganj/Mathbaria
+        household study 2015-16) - clinical/household study, excluded by country rule; PMC6882716 (Mymensingh SK Hospital antibiogram) noted as lead. No row.
+Sources found: 18    Registered: index 94-111 (Index 22 reused for EWARS W52-2021)
+Rows added   : cholera_data_ai.csv 21 (Index 87-107); sentinel_positivity_ai.csv 25 (rows 175-199); cholera_presence_ai.csv 0
+Revisions    : Index 3 (level note, --agent 2)
+Successful queries: 6/20 (Q2, Q3, Q5, Q10, Q11, Q13)
+Yield        : 30%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (Phase 1/2: ICDDR,B annual reports 1992-1994 (O139 district epidemics), WHO Cox's Bazar 2017-2018 sitreps, district outbreak news 2022-2025,
+               sentinel site-level 2019-2025, historical district epidemics)
+Validator    : python py/validate_quality.py BGD -> exit 0, ERROR 0, WARN 19 (unchanged classes); national/sub-national overlaps all documented.
+
+=== COUNT-BASIS EVIDENCE (Agent 2, batch 1) ===
+source_key: AI:75 (DHIS2 ICD-10 A00 inpatients, rows 81-85) | years: 2017-2022 | field: sCh | proposed basis: mixed (clinical ICD-10 label) | coverage: national public
+  hospitals (516 facilities) | quote (Kabir 2025 S1 File, Suppl. Table 13 'Climate sensitive disease mapping following international disease classification system 10
+  and its year-wise reported cases during the year 2017-2022'): 'A00 Cholera | 15321 | 4.27 | 7463 | 1.38 | 5196 | 0.81 | - | 0.00 | 6542 | 1.23 | 7540 | 1.28 |
+  42062 | 1.47' ; 'A000 Cholera due to Vibrio cholerae 01, biovar cholerae | 3651 | ... | 8453' ; 'A001 Cholera due to Vibrio cholerae 01, biovar eltor | 544 | ...
+  | 1394' ; 'A009 Cholera, unspecified | 4983 | 1.39 | 9013 | ... | 34930' (2017 sum 15,321+3,651+544+4,983 = 24,499 = main-text Table 5 2017).
+  Interpretation for typing: 8,453 admissions coded 'biovar cholerae' (classical) 2017-2022, a biotype not isolated in Bangladesh for decades, show the subcodes are
+  clinical coding, not laboratory results -> basis mixed (clinical label), never confirmed. District table (Suppl. Table 16): 'Dhaka | 205' vs 'Chapainawabganj |
+  8721', 'Gaibandha | 7818', 'Nilphamari | 6686' - facility/coding artefacts. | URL: https://journals.plos.org/plosone/article/file?type=supplementary&id=10.1371/
+  journal.pone.0313031.s001 | where: S1 File, Suppl. Tables 13, 15, 16.
+source_key: AI:10 (row Index 3, 1986) | note: the 1986 national 509/6 is the sum of two divisions only (Chittagong 504/6, Dhaka 5/0; Khulna and Rajshahi blank) -
+  coverage 'national, incomplete (2 of 4 divisions reporting)'; Dhaka's 5 against 509 V. cholerae O1 positives in the ICDDR,B Dhaka hospital 4% sample alone
+  (sidecar row 165) shows completeness far below 1%.
+
+=== BATCH 2 | PHASE 2 (targeted: Cox's Bazar monthly/weekly 2017-2026 from WHO sitreps; ICDDR,B annual reports 1986-1994 sub-national tables; district outbreak registers) | BGD ===
+Completed: 2026-11-22 ~21:35
+Gap targeted : priority A (Cox's Bazar 2017-2026), E (historical sub-national, ICDDR,B/CRL reports), B (IEDCR outbreak registers 2007-2017), recent 2026-01..02
+Queries      : 20
+  B2Q1  [Academic] Europe PMC 'cholera AND Matlab AND Bangladesh 2023-2026' (54 hits) -> no Matlab counts after 2021; Lancet Microbe 2025 (PMC11876100) incidence in a figure only. No row.
+  B2Q2  [WHO/Humanitarian] py/reliefweb.py WHO Bangladesh bi-weekly sitreps 2019 (#18-#26, attachments, cache/BGD_agent2/who_sitrep2019): Sep-Dec 2019 camp outbreak chain
+        from 5 Sep 2019 -> AI rows 108 (5 Sep-5 Nov: 120 'AWD ... tested positive by cholera RDTs, or culture, or ... linked') and 109 (5 Sep-29 Dec: 239; '85% ... Teknaf';
+        'The outbreak is now considered over'). Sitrep #23 gives 147 and 162 in the same issue - not entered. Sources Index 112-113. SUCCESS
+  B2Q3  [WHO/Humanitarian] WHO Bangladesh weekly sitreps 2017-2018 (#1-#57; cache/BGD_agent2/who_sitrep1718) -> qualitative only ('investigation of two case-patients with positive
+        Cholera RDT results in Leda, Nayapara'; 'No Rapid Diagnostic Test (RDT) positive alerts ... this week'). No row.
+  B2Q4  [Linguistic bn] 'সিলেট সুনামগঞ্জ বন্যা ২০২২ কলেরা শনাক্ত নমুনা আইইডিসিআর ডায়রিয়া রোগী' -> diarrhoea counts only (Sunamganj 6,632 diarrhoea; WHO 2,492 cases of diseases/injuries). No row.
+  B2Q5  [Linguistic bn] 'কলেরা রোগী শনাক্ত র‍্যাপিড টেস্ট পজিটিভ জেলা ২০২৪ OR ২০২৫ সিভিল সার্জন কলেরা প্রাদুর্ভাব' -> bdnews24 11 May 2023 (Chattogram): positivity as
+        percentages only ('৩৫ থেকে ৪০ শতাংশ'), diarrhoea admissions. No row.
+  B2Q6  [WHO/recent] WHO Cox's Bazar monthly sitreps Jan, Feb, Apr 2026 (who.int pages -> cdn PDFs; not on file) -> AI rows 110 (January 2026: 'Cholera surveillance detected 22
+        RDT-positive cases, with no culture-confirmed cases and zero fatalities') and 111 (EW6 2026: 'Four suspected cases were reported in week 6'). April: 'No confirmed
+        cholera cases in the past four months' (no row). Sources Index 114-115. SUCCESS
+  B2Q7  [WHO] WHO Cox's Bazar monthly sitreps Feb-Jun 2025 -> AI row 112 (March 2025: '8 RDT-positive cases were reported', no culture-confirmed, no deaths); Feb, Apr, May,
+        Jun 2025 report zero (not recorded). Source Index 116. (Row 112's quote carries an editorial bracket; verbatim sentence appended by revise_observation --agent 2.) SUCCESS
+  B2Q8  [WHO/re-mine] EWARS W52-2025 (Index 64, Agent 1's cache) within-year breakdown: 'Seven (7) culture confirmed cases in Epi week 32 (1 case), Week 35 (2 cases), Epi week 39
+        ( 2cases), and Epi week 40 (2 cases)'; '52 culture confirmed cases from previous outbreak reported from Epi week 1-5, 2025'; 'Six (6) new suspected cases' (W52) -> AI rows
+        113-118 (EWARS weeks run Sunday-Saturday: W40 2025 starts 28 Sep). Evidence notes appended to Index 45 (the '4 cases in the previous month' = EW39-40, September) and
+        Index 111 ('seven culture-confirmed cases in 2025' = post-outbreak cases). CONFLICT flagged: row 113 (EW1-5 2025: 52) vs Index 25 (January 2025: 32). SUCCESS
+  B2Q9  [Institutional] ICDDR,B Annual Report 1994 (IKR 123456789/3128, text layer; Index 117): Matlab DSS-area monthly table (3,610 patients all cultured; O1 618 + O139 140)
+        -> AI rows 119-130 (SEAR::BGD::Chattogram::Chandpur monthly cCh 1994; sum 758 vs JHU 10940 annual 739 - noted); Dhaka Surveillance Programme monthly table (4,566 / 726 O1 /
+        145 O139) -> sidecar rows 200-211. 'Estimated total' extrapolations not entered. ECPP 1994: '172 suspected cholera patients' cultured, positives not given. SUCCESS
+  B2Q10 [Institutional re-mine] ICDDR,B ARs 1986, 1987, 1989, 1990 (Agent 1 text layers) and 1991 (page image p-019) monthly Dhaka 4% systematic-sample tables -> sidecar rows
+        212-270 (59 rows; monthly breakdowns of annual rows 165, 166, 167, 172, 173; month sums verified against printed totals). September 1989 = 0 of 138 not entered
+        (no zero rows; noted in the August 1989 row). SUCCESS
+  B2Q11 [Institutional] ICDDR,B Annual Report 1993 (IKR 123456789/3127, 196-page scan OCR'd with the Apple Vision helper; Index 118): Dhaka Surveillance Programme monthly table
+        read from page image p-020 -> sidecar rows 271-282 (O1 + O139; printed column headers appear SWAPPED - O139 epidemic footnote sits under the 'O1' column; Faruque 1996 and
+        Mahalanabis 1994 confirm; second-column months sum to 1,137 vs printed 1,135). ECPP 1993 (Bagerhat/Pirojpur first O139 isolations; 'over 225,000 cases' = approximation,
+        diarrhoea) not entered; Matlab 1993 only as a figure. SUCCESS
+  B2Q12 [WHO] WHO Cox's Bazar monthly sitreps Jun-Oct 2024 (who.int pages) -> October 2024 sitrep: 'a 17% reduction in cholera cases, from 58 in September to 45 in October' and
+        CFR zero -> AI rows 131-132 (sCh, because WHO CXB's 2024 'cholera cases' included non-culture cases). Source Index 119. SUCCESS
+  B2Q13 [Academic] Europe PMC sentinel-site cholera publications 2019-2026 (144 hits) -> no site-level counts beyond those on file (Cumilla, Chattogram already). No row.
+  B2Q14 [Institutional re-check] ICDDR,B Scientific Report 45 (Index 85) 'Cholera in refugee camps' -> the camps are in Dacca city 1974 (80/45/52 admissions = subset of AI row 31). No row.
+  B2Q15 [Humanitarian] WebSearch Bhasan Char (Noakhali) cholera 2024-2026 + UN Health Cluster sitrep 16 Apr 2026 (measles) -> no Bhasan Char cholera counts. No row.
+  B2Q16 [Official/Archive] Wayback CDX iedcr.gov.bd/* (2021 site) -> 'display/outbreak/list' capture is a 404 page. No row.
+  B2Q17 [Official/Archive] Wayback CDX iedcr.gov.bd/index.php/* 2012-2020 -> IEDCR outbreak-investigation registers 2007-2017 (cache/BGD_agent2/iedcr_ob_lists): place, suspected
+        disease, final diagnosis, NO case counts. New confirmed event: Tangail, November 2010 (final diagnosis 'Cholera') -> presence row (cholera_presence_ai.csv; source Index 120).
+        2011/2013 cholera events already rows (NCCP Table 4); 2015 Shibganj and Meherpur 'suspected cholera' not confirmed. No data row.
+  B2Q18 [Institutional] ICDDR,B Annual Report 1992 (IKR 123456789/3126, 220 MB scan, OCR; Index 121): Dhaka Surveillance Programme monthly table read from page image p-019 ->
+        sidecar rows 283-294 (3,514 / 518 O1). ECPP 1992 epidemics: rectal-swab positivity as percentages only (southern districts 226 swabs, 58% O1; Sirajganj/Comilla/
+        Brahmanbaria/Kishoreganj/Narshingdi 172 swabs, 73%); GoB counts are diarrhoea (20,940 cases, 237 deaths) - not entered. SUCCESS
+  B2Q19 [Historical/Institutional] CRL (Cholera Research Laboratory) annual reports FY1976, 1977, 1978 (IKR 3112-3114) -> Matlab 1968-72 2,106 / 1973-77 3,115 confirmed (5-year
+        aggregates, not entered); 'outbreak of a cholera epidemic in Chandpur Sub-Division in September-October, 1977' -> presence row (source Index 122). No data row.
+  B2Q20 [Humanitarian/Historical] WebSearch 1991-92 Rohingya camps (Teknaf/Ukhia) cholera -> MSF/ACAPS background only. No row.
+Sources found: 11    Registered: index 112-122
+Rows added   : cholera_data_ai.csv 25 (Index 108-132); sentinel_positivity_ai.csv 95 (rows 200-294); cholera_presence_ai.csv 2 (Tangail Nov 2010; Chandpur Sep-Oct 1977)
+Revisions    : Index 45, 111, 112 (append-note, --agent 2)
+Successful queries: 9/20 (Q2, Q6, Q7, Q8, Q9, Q10, Q11, Q12, Q18)
+Yield        : 45%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (minimum 3 batches not yet met). Background: ICDDR,B ARs 1995-2009 downloading (Matlab monthly tables), CRL 1975-77 review reports.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes).
+
+=== BATCH 3 | PHASE 2/3 (targeted: Dhaka city sub-district 1974-75; Cox's Bazar weekly EWARS series 2022-2026 via ReliefWeb; ICDDR,B annual reports 1995-2014) | BGD ===
+Completed: 2026-11-22 ~22:30
+Gap targeted : priority A (Cox's Bazar weekly 2017-2026), E (historical sub-national: Dacca police stations 1974-75), C (sentinel site monthly series)
+Queries      : 20
+  B3Q1  [Institutional re-mine] ICDDR,B Scientific Report 45 (Khan 1981; Index 85) Table 4 'HOSPITALISED CHOLERA RATES IN DACCA CITY BY ADMINISTRATIVE UNITS (POLICE STATIONS)
+        IN 1974 AND 1975' read from page image p-12 -> AI rows 133-144 (6 police stations x 2 years at SEAR::BGD::Dhaka::Dhaka::<thana>; cCh = CRL hospital admissions by
+        residence). Agent 1 had left this table out (same Dhaka::Dhaka location). 1975 column sums to 1,821 vs printed 1,826; Mohammadpur 1975 printed 171 vs its own rate
+        (0.81/1000 -> 176): entered as printed, confidence 0.6, flagged for Agent 5. SUCCESS
+  B3Q2  [Historical/Institutional] IKR 123456789/3087 Khan & Curlin 1975 'Urban cholera epidemic, 1974' (9th SRTAC meeting; scanned, OCR'd) Table 2 'URBAN CHOLERA STUDY, 1974'
+        (cases by municipal thana and month, Jul-Dec 1974; page image p-11; all row/column totals verified, 2,261 = 1,923 Ogawa + 338 Inaba El Tor) -> AI rows 145-179 (35 thana-
+        month rows; Mohammadpur July '-' not entered; Tejgaon starred 'probably inflated', confidence 0.6). Source Index 123. SUCCESS
+  B3Q3  [Institutional] IKR searches 'cholera epidemic Chittagong/Sylhet/Khulna/Rangpur/Faridpur' -> Siddique 1994 Trop Geogr Med (O139 epidemic), Siddique 1996, Sommer & Mosley
+        1973 Lancet: all restricted (11,785-byte page); 9th SRTAC report 1975 (46-page scan, OCR) and 10th/11th SRTAC reports: narrative only. No row.
+  B3Q4  [Academic re-check] JID 2021 AWD surveillance (PMC8687071, Index 67) for an Ukhia/Teknaf split -> FDMN vs host only (on file). No row.
+  B3Q5  [WHO] WebSearch 'who.int bangladesh weekly epidemiological bulletin week 2024 Rohingya cholera culture-confirmed EWARS' -> who.int pages W35, W38, W39, W41, W43, W44,
+        W46, W47 2024 (cdn PDFs) -> AI rows 180-186 (weekly culture-confirmed reported per epi-week; W43 PDF has no cholera section). Sources Index 124-130. SUCCESS
+  B3Q6  [WHO] WebSearch for 2024 W26-W34 bulletins -> only W48 indexed -> AI row 187 (W48: 39 reported = 16 new + 23 earlier samples). Source Index 131. SUCCESS
+  B3Q7  [Official re-mine] NCCP 2019-2030 Table 3 (cholera hospitalisation rate per 1,000 by Dhaka city thana, icddr,b hospital 2014-2018) -> rates only, no counts. No row.
+  B3Q8  [News] WebSearch 'Bangladesh cholera detected stool samples IEDCR team district outbreak 2016-2019' -> only papers on file. No row.
+  B3Q9  [Technical/GTFCC] WebSearch Bangladesh PAMI hotspot districts 2023-2025 -> methodology decks (already read by Agent 1; scores, no counts). No row.
+  B3Q10 [WHO/IRIS] IRIS 'cholera Bangladesh district outbreak 1972' -> WER 47(50) 1972 note is about Indonesia; no Bangladesh district counts. No row.
+  B3Q11 [Institutional] ICDDR,B Annual Report 2006 (IKR 3140, harvest 2009 -> 1995 newest first): 'Of all the specimens, 25.2% (117/464) were positive for V. cholerae O1' at
+        Bakerganj and Mathbaria UHCs, January-December 2006 -> sidecar row 295 (SEAR::BGD::Barishal, two districts combined). ARs 2004/2005/2007-2009: narrative/percent only. SUCCESS
+  B3Q12 [WHO/Humanitarian] py/reliefweb.py search BGD 'Epidemiological Highlights week' (2021-2026: 260 hits, 220 bulletins with attachments; index cache/BGD_agent2_scripts/
+        rw_eh_index.tsv) -> 2022 bulletins (51) parsed (cache/BGD_agent2_scripts/eh_parse2.py) -> AI rows 188-234 (weekly 'RDT positive' cholera suspects W1-W48 2022, W49
+        culture-confirmed 2; W19/W50 zero not entered; W15 repeats W14 and is not entered; W13/W14 printed periods overlap (switch to Sunday-Saturday weeks); W32 header repeats
+        W31's dates - set to 31 Jul-6 Aug from the year-to-date chain, confidence 0.75). Sources Index 133-179 (one per bulletin). SUCCESS
+  B3Q13 [WHO/Humanitarian] same index -> 2023 bulletins (34) -> AI rows 235-261 (weekly sCh = suspects + confirmed, cCh = confirmed; additive vs nested statements resolved from
+        the bulletins' own year-to-date totals; W35 header 'October' typo -> 27 Aug-2 Sep). Sources Index 180-206. SUCCESS
+  B3Q14 [WHO/Humanitarian] same index -> 2024 bulletins (44; new parser eh_parse3.py for the 'Table and spot map' bullets) -> AI rows 262-281: Ukhia host-population weekly
+        cases W17-W25 2024 (SEAR::BGD::Chattogram::Cox's Bazar::Ukhia; pre-outbreak) and outbreak weekly culture-confirmed W27-W49 not already on file. Sources Index 207-226. SUCCESS
+  B3Q15 [WHO/Humanitarian] same index -> 2025 bulletins (28) -> AI rows 282-291 (weekly suspected 2025) and 292-296 (upazila attribution of the 2025 post-outbreak confirmed
+        cases from the W40-2025 camp list: Ukhia camps 14, 2W, 8E, 9, 8W, Kutupalong RC; 'host in Ramu Upazila' -> SEAR::BGD::Chattogram::Cox's Bazar::Ramu, first Ramu record).
+        Weekly 'reported this week' culture counts for W1-W5 2025 not entered (they include 2024 samples; EW1-5 aggregate 52 is row 113). Sources Index 227-237. SUCCESS
+  B3Q16 [WHO/recent] same index -> 2026 bulletins (10): W1 (6 suspected) and W3 (2 suspected, culture-negative) -> AI rows 297-298; W32-W39 2026 have no cholera section (as
+        Agent 1 found for W39/W41). Sources Index 238-239. Recent gap 2026-10-01..2026-11-22: no bulletin after W39 on ReliefWeb. SUCCESS
+  B3Q17 [Academic] Nat Med 2024 Sitakunda (PMC10957480, PMC HTML Table 1): Sitakunda residents 24 Jan 2021-13 Feb 2022, 998 enrolled, 86 RDT+, 50 culture+ (BITID 488/67,
+        UHC 424/19) - residence subset of AI row 36 / sidecar row 69; per-site totals would need summing. Not entered. No row.
+  B3Q18 [Institutional] ICDDR,B Annual Report 1999 (IKR 3133) 'Table. Aetiological agents isolated from patients in the Surveillance Programme in Dhaka and Matlab in 1999'
+        -> sidecar rows 296-319 (monthly Dhaka 2% sub-sample and Matlab hospital 10% sub-sample; O1 + O139; totals verified 2,348/389/81 and 895/141/22). 1997 and 1998
+        tables are images (percent only in text). SUCCESS
+  B3Q19 [Institutional re-check] ICDDR,B ARs 1984-1985 (Agent 1 text) for Teknaf 1984 -> Shigella only. No row.
+  B3Q20 [Institutional] icddr,b Annual Reports 2011-2014 (IKR 7586-7590) -> narrative (international responses, Netrakona 2013 mention); no counts. No row.
+Sources found: ~118   Registered: index 123-240
+Rows added   : cholera_data_ai.csv 166 (Index 133-298); sentinel_positivity_ai.csv 25 (rows 295-319); cholera_presence_ai.csv 0
+Successful queries: 11/20 (Q1, Q2, Q5, Q6, Q11, Q12, Q13, Q14, Q15, Q16, Q18)
+Yield        : 55%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (minimum 3 batches met; yield >= 5%). Next: Phase 3 - remaining ICDDR,B ARs 1995-1996 (OCR), 2021 weekly/division sentinel, district news 2016-2021
+               (Bengali), historical WER/SEARO district notes, cross-border (Rakhine/West Bengal) context.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes); all national/sub-national overlaps documented (10 INFO).
+NOTE for Agent 5/7: the Cox's Bazar weekly rows (2019-2026) are reporting-week counts from EWARS; several weeks include late culture results from earlier samples (stated in
+  each note). They are sub-national records parallel to the WHO dashboard series (cholera_data_who.csv, labelled SEAR::BGD but camps-only); they do not enter the national
+  builder. Weekly rows nest inside the annual/YTD Cox's Bazar rows - never sum across granularities.
+
+
+=== BATCH 4 | PHASE 3 (deep validation: ICDDR,B/CRL institutional archive 1964-1999, scanned annual reports, district/sentinel journals, cross-border) | BGD ===
+Completed: 2026-11-22 ~22:35
+Gap targeted : priority E (historical sub-national 1970s-1990s: Dhaka hospital series 1976-1983, Matlab DSS monthly 1995/1997, Dhaka surveillance 1995-1998),
+               C (sentinel/hospital positivity outside Dhaka), A (Cox's Bazar 2017-2018), B (district outbreaks 2021-2024 in Bengali media)
+Queries      : 20
+  B4Q1  [Institutional] ICDDR,B Annual Report 1996 (IKR 3162; tables read from page images p.24 and p.46) -> Matlab DSS-area monthly table -> AI rows 299-310
+        (SEAR::BGD::Chattogram::Chandpur, cCh = O1 + O139; sum 281 vs JHU 10940 267 noted); Dhaka surveillance monthly (2% sub-sample) -> sidecar rows 320-331. Source 241. SUCCESS
+  B4Q2  [Institutional] ICDDR,B ARs 1997 (IKR 3131) and 1998 (IKR 3132) Dhaka monthly surveillance tables (image tables at 300 dpi) -> sidecar rows 332-355; AR 1998
+        Matlab text ('Rectal swabs of 2,384 patients from the DSS area ... 427 ... O1, 211 ... O139') -> AI row 311 (1998 annual cCh 638 vs JHU 591 noted). Sources 242-243. SUCCESS
+  B4Q3  [Linguistic bn] WebSearch 'ভোলা পটুয়াখালী বরগুনা ডায়রিয়া ২০২১ কলেরার জীবাণু নমুনা পরীক্ষা আইইডিসিআর' + WebFetch bangla.bdnews24.com (23 Apr 2024, IEDCR team
+        in Patuakhali) -> diarrhoea only, no cholera count; Barguna 2021 '3 of 20' RDT already sidecar row 199. No row.
+  B4Q4  [Academic/Institutional] Europe PMC + IKR 'Iswarganj/Ishwarganj/Begumganj cholera surveillance' -> no site counts (ECPP clinical-surveillance sites only named in AR 2000). No row.
+  B4Q5  [Humanitarian] py/reliefweb.py 'Health Sector Bulletin Cox's Bazar' 2017-10..2020-12 -> 4 WHO bulletins (Nov 2017-Jun 2018, cache/BGD_agent2/cxb_hsb1718): AWD
+        preparedness, cholera kits, OCV campaign; no cholera case counts. No row.
+  B4Q6  [Institutional re-mine] ICDDR,B AR 1991 OCR (cache/BGD_agent1/ikr_ar1991_ocr) cyclone (April 1991) relief section -> narrative only. No row.
+  B4Q7  [Academic] WebSearch 'banglajol Vibrio cholerae isolated stool samples diarrhoeal patients Medical College Hospital ...' -> Rahman A et al. 2008 Bangladesh J Med
+        Microbiol 2(1):13-17 (scanned, OCR'd): flood-affected inpatients, Dhaka Medical College Hospital, Aug-Sep 2007, 'majority were V. cholerae (46, 40.3%)' of 114 ->
+        sidecar row 356. Source 244. SUCCESS
+  B4Q8  [Academic] WebSearch banglajol V. cholerae Chittagong / Osmani (Sylhet) / Rangpur medical colleges -> only items on file and JAVAR 2019 (SK Hospital Mymensingh,
+        checked in Q14). No row.
+  B4Q9  [Institutional re-mine] ARs 1996-2009 (cache/BGD_agent2/ikr_ar9509) searched for rural sentinel site names (Chhatak, Bakerganj, Chaughacha, Mirsarai, Iswarganj,
+        Begumganj) -> AR 2000 describes the four-site NIH study and ECPP clinical surveillance; no site counts (site totals already sidecar rows 127-129 via Wiens 2023). No row.
+  B4Q10 [Regional] WebSearch 'Rakhine Maungdaw Buthidaung cholera AWD 2024 cross-border Teknaf' -> WHO Myanmar AWD/cholera external sitreps 2024 (MMR context only; no
+        Bangladesh-side numbers beyond rows on file). No row.
+  B4Q11 [Institutional] IKR search 'Glimpse ICDDR,B newsletter epidemic' -> ICDDR,B Special Publication 25 (1985 epidemic-control workshop, 81 pp, OCR'd): no counts;
+        SP 21 (ECP training evaluation) restricted. No row.
+  B4Q12 [Institutional] icddr,b Annual Reports 2015 (IKR 7587) and 2016 (IKR 8413) -> international cholera responses; no Bangladesh sub-national counts. No row.
+  B4Q13 [Historical/Institutional] CRL SRTAC 9th meeting (1975) chapters, IKR 3071 (Levine, Matlab 'cholera hot spot'), 3056 (Curlin, infected baris), 3061 (Rahman, Alam &
+        Islam, 'Changing patterns of death among cholera patients in Dacca'; scanned, OCR + page image): Table 1 'Admission and Mortalities of Cholera patients in C.R.L.,
+        Dacca, 1964-74' (1970 2878/3, 1971 2668/13, 1972 612/0, 1973 1224/2, 1974 5222/23; totals 18610/66 verified) = same hospital-years as Agent 1 rows 27-31 (Khan 1983
+        cCh) -> CORROBORATION notes appended to rows 27-31 (revise_observation --agent 2; second note fixes the source index, 245). Levine/Curlin: rates only. No new row.
+  B4Q14 [Academic] JAVAR 2019 (Zereen et al., banglajol 44113): 3 V. cholerae (PCR) of 25 stools from cholera-suspected patients, SK Hospital Mymensingh - no sampling
+        period stated (received July 2019) -> not entered (no honest TL/TR). No row.
+  B4Q15 [Institutional] ICDDR,B Annual Report 1995 (IKR 3129; 221-page scan, Apple Vision OCR; tables read from page images PDF p.27 at 220 dpi and p.49 at 260 dpi):
+        Dhaka surveillance monthly (4,590 / 786 O1 / 71 O139; 4% sample) -> sidecar rows 357-368 (Jan-May nest in Agent 1 rows 145-146, Faruque 1996: 295/21 identical);
+        Matlab DSS-area monthly (3,117 cultured; 352 O1 + 43 O139 = 395 vs JHU 371 noted) -> AI rows 312-323. Source 246 (registered Level 1 by slip; rows weighted 0.8
+        like the other ARs; noted in the metadata Description via revise_observation --meta-index). SUCCESS
+  B4Q16 [Historical/Institutional] IKR searches 'Scientific Review Technical Advisory Committee Matlab surveillance' / 'cholera Matlab field area cases 1974' / 'Cholera
+        Research Laboratory annual report' -> Glass 1982 (IKR 2918) and Craig 1988 restricted (11,785-byte stub); SRTAC 10th meeting report (Feb 1976, IKR 3100, text):
+        '1975, was another large cholera year in Dacca, with 3,370 cholera admissions to the CRL hospital'; 1974 '85% of 5,517 isolates' -> CORROBORATION notes on rows
+        31-32 (source 247); SRTAC 11th (IKR 3111): no counts; CRL ARs FY1976/1977 re-downloaded (already reviewed in B2Q19). No new row.
+  B4Q17 [Regional/Linguistic] WebSearch 'Bandarban OR Rangamati OR Khagrachari cholera outbreak confirmed cases IEDCR' -> only the WHO Jan 2025 item already used by Agent 1
+        (row 8: 536 camp / 36 host-community cases 'in Cox's Bazar and Bandarban Districts' - host cases not attributable to an admin unit). No row.
+  B4Q18 [Institutional re-mine] ICDDR,B AR 1997 Table 1 'Aetiological agents identified in patients from the Matlab DSS area in 1997' (image, PDF p.77 at 300 dpi; totals
+        2,384 / 454 O1 / 89 O139 verified) -> AI rows 324-335 (monthly cCh = O1 + O139; confidence 0.7). Internal source conflict: narrative swaps O139 (printed 3.7%) and
+        Salmonella (1.2%); printed headers kept (O139 column peaks Oct-Dec as in Dhaka late 1997 and Matlab 1995-96; Salmonella ~0.2% in 1995). Annual 543 vs JHU 509 noted.
+        Source 242. SUCCESS
+  B4Q19 [Institutional/Academic] IKR search 'epidemic control preparedness programme cholera outbreaks districts' -> Siddique 1989/1990/1994/1996 (ECPP district epidemics)
+        restricted; Khan MU et al. 1984 JDDR 2(1):13-18 (IKR 94, scanned, OCR + page images): Table I Dhaka hospital confirmed cholera by year -> AI rows 336 (1977 1,864),
+        337 (1980 2,834), 338 (1982 6,024); Table II Sept 1982-June 1983 -> AI rows 339 (Dhaka 5,408 cases / 55 deaths) and 340 (Matlab hospital, all catchments,
+        1,867 / 24). Source 248. SUCCESS
+  B4Q20 [Academic] IKR search 'Seasonality of classical and El Tor cholera in Dhaka 17-year trends' -> Samadi 1983 TRSTMH and abstract restricted; Huq et al. 1983 JDDR
+        (IKR 90, OCR): '4401 strains of V. cholerae O1 ... ICDDR,B Hospital, Dhaka, during September 3 to December 30, 1982' (nested in rows 338/339 - not entered);
+        Khan & Shahidullah 1979 Scientific Report 20: household-contact attack rates only. No row.
+Sources found: ~25   Registered: index 241-248
+Rows added   : cholera_data_ai.csv 42 (Index 299-340); sentinel_positivity_ai.csv 49 (rows 320-368); cholera_presence_ai.csv 0
+Revisions    : Index 27-31 (CRL 1975 corroboration + source-index fix), 31-32 (SRTAC 1976 corroboration); metadata 246 Description (append-note/--meta-index, --agent 2)
+Successful queries: 6/20 (Q1, Q2, Q7, Q15, Q18, Q19)
+Yield        : 30%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (yield >= 5%). Next (batch 5): remaining historical sub-national (Dhaka hospital 1976/1978/1979/1981, Matlab 1983-1993 monthly), O139 1992-93
+               district epidemics (open copies), DGHS/IEDCR district outbreaks 2016-2026 (Bengali), Cox's Bazar 2017-2018 culture results, Barishal/Sylhet 2022 floods.
+Validator    : exit 0, ERROR 0, WARN 19 (14 pilot_count_basis_missing, 4 same_period_conflict, 1 multiyear_aggregate - all pre-existing classes); INFO 10
+               national_subnational_overlap all 'documented'.
+CONFLICTS for Agent 5: Matlab DSS annual sums vs JHU 10940 BD-09 (1995 395 vs 371; 1997 543 vs 509); AR 1997 narrative vs table (O139/Salmonella swap); CRL 1974 three
+               figures (5,050 confirmed urban / 5,222 admissions / 5,517 isolates) and 1975 (3,357 vs 3,370) - notes on rows 27-32.
+
+=== BATCH 5 | PHASE 2/3 (targeted: divisions without rows - Sylhet, Rangpur; upazila attribution in Cox's Bazar; population cohorts (Mirpur); Matlab 1999; 1970s WHO records) | BGD ===
+Completed: 2026-11-22 ~23:05
+Gap targeted : B (district/upazila counts outside Dhaka/Chattogram; Sylhet and Rangpur divisions had no cholera_data_ai rows), A (camp->upazila attribution 2019, 2024),
+               E (1970s sub-national: refugee camps 1978, WER notifications 1972-79), Matlab DSS 1999 (gap between AI rows 311 and 58)
+Queries      : 20
+  B5Q1  [Institutional] IKR 'Burmese refugee camp Bangladesh 1978 clinical illnesses causes of death' / 'refugee camp Teknaf 1978 diarrhoea cholera' -> Khan & Munshi 1983
+        IJE restricted (11,785-byte stub); Siddique et al. 1991 JDDR '1988 floods ... pattern of illness and causes of death' (IKR 253, OCR): diarrhoea/death percentages
+        in 72 upazilas, no cholera counts. No row.
+  B5Q2  [Institutional re-check] CRL Annual Reports FY1976/1977 (IKR 3112/3113, text) for Dacca hospital cholera admissions -> narrative/trial counts only. No row.
+  B5Q3  [WHO/Historical] WHO IRIS 'cholera Bangladesh district outbreak' and 1972-1979 date-filtered searches -> WER weekly issues; WER 49(44) (1 Nov 1974) sampled:
+        Bangladesh cholera notified as a national weekly figure ('BANGLADESH 29.IX-5 X ... 289 2'); the divisional breakdown on that page is smallpox. Lead for Agents 4/5
+        (national weekly WER notifications 1972-1979). No row (national; outside Agent 2's sub-national remit).
+  B5Q4  [Academic] Faruque SM et al. 2003 EID 'Reemergence of epidemic V. cholerae O139' (CDC EID page): '~2,350 cholera patients associated with V. cholerae O139' at
+        the Dhaka hospital Mar-Apr 2002 and '>30,000 cases' are extrapolations from the 2% sample (estimates, not observations). No row.
+  B5Q5  [Academic/Linguistic] WebSearch Moulvibazar/Habiganj/Sunamganj/Sylhet tea-garden cholera outbreak -> only items on file (Haque 2013 Bogra/Kishorganj = rows 10-11). No row.
+  B5Q6  [Academic] WebSearch Kurigram/Gaibandha/Lalmonirhat/Nilphamari/Rangpur/Dinajpur cholera outbreak confirmed -> nothing for Rangpur Division. No row.
+  B5Q7  [Official/Technical] WebSearch PAMI hotspot upazilas / 2026 preventive OCV campaign (14 upazilas) -> PAMI method (144 units, 2018-2022 data) and campaign areas;
+        no upazila case counts. No row.
+  B5Q8  [Institutional re-mine] ICDDR,B AR 1999 (Index 240) Matlab text: 'Vibrio cholerae O1 and V. cholerae O139 were isolated, respectively, from 201 (10%) and 71 (3.6%)
+        of 1,992 patients from the DSS area' -> AI row 341 (Chandpur 1999 cCh 272; JHU 255 noted). AR 2003/2004 checked: equal source 71 rows (161, 319). SUCCESS
+  B5Q9  [Official/Academic] OSIR 2026 (IEDCR Bakerganj April 2021) -> already sidecar rows 108-109 (Agent 1). No row.
+  B5Q10 [Academic] WebSearch banglajol V. cholerae at Rajshahi/Rangpur/Sylhet/Khulna/Faridpur/Dinajpur medical colleges -> no such studies; BJM 23(2) (Index n/a) is a
+        Dhaka laboratory-methods paper. No row.
+  B5Q11 [Academic] Europe PMC '(Mirpur AND cholera AND Dhaka AND (incidence OR episodes OR culture-confirmed OR cohort))' (88 hits) -> Ali M, Qadri F et al. 2021 Lancet
+        Infect Dis (PMC9759785) Table 1: first episodes of severe culture-confirmed cholera by follow-up year in the Mirpur OCV trial cohort (wards 2, 4, 5, 6, 14, 16) ->
+        AI rows 342-345 (SEAR::BGD::Dhaka::Dhaka::Mirpur: 137, 89, 127, 88; years approximated from dose-one dates; total 441 as in the text). Source 249. SUCCESS
+  B5Q12 [Academic] PMC11795403 (Euvichol VE, already assessed by Agent 1) and PMC10883818 (2022 reactive OCV campaign, Dhaka): percentages and vaccination counts only. No row.
+  B5Q13 [Linguistic bn] '"কলেরা" শনাক্ত জনের নমুনায় আইইডিসিআর জেলা ২০২৪ OR ২০২৫ ...' -> national 2025 statement (Agent 1 cache), Chattogram diarrhoea surge (AWD). No row.
+  B5Q14 [Academic re-mine] Faruque et al. 2021 PLoS NTD (Index 36) Table 1 camp of residence of the 147 culture-confirmed (Sept-Dec 2019) -> AI rows 346 (Teknaf 93: camps
+        23-27) and 347 (Ukhia 2: camp 15); 52 host-community cases not attributed. SUCCESS
+  B5Q15 [WHO/Humanitarian re-mine] WHO Cox's Bazar monthly sitrep June 2024 (cache whocxb_sitreps2024): '16 cases reported - 13 within the camps and 3 in the surrounding
+        host community in Ukhiya Upazila' (23-30 June 2024) -> AI rows 348 (Cox's Bazar 16, fills EWARS week 26) and 349 (Ukhia 3). Source 250. SUCCESS
+  B5Q16 [WHO/Humanitarian re-mine] EWARS 2019 W23/W24 bulletins: '3 acute watery diarrhea (AWD) cases were confirmed on culture for Vibrio Cholerae O1 from week 22 to week 23'
+        and the W23 alert list (camp 4, camp 10 confirmed; Teknaf host alert culture-negative) -> AI rows 350 (Cox's Bazar 27 May-9 Jun 2019, 3) and 351 (Ukhia 3-9 Jun, 2).
+        Sources 251-252. SUCCESS
+  B5Q17 [Regional/Humanitarian] WebSearch Aila 2009 Satkhira/Khulna (Koyra, Shyamnagar) diarrhoea + V. cholerae -> Bangladesh side diarrhoea only; West Bengal (East Medinipur
+        21/39 V. cholerae) is India - context only. No row.
+  B5Q18 [Academic] Europe PMC field-site query (Chakaria/Mirsarai/Abhoynagar/Mirzapur/Kamalapur/Chhatak/Chaugachha; 101 hits) -> Rashed SM et al. 2014 EID (PMC3884724,
+        CDC EID page): Oct 2010-May 2011 sampled patients 'In Chhatak, fecal samples from 74 patients yielded 1 isolate', Mathbaria 56 -> AI rows 352 (Sylhet::Sunamganj::
+        Chhatak 74 - first Sylhet Division row) and 353 (Barishal::Pirojpur::Mathbaria 56); sample-based lower bounds, confidence 0.55. Source 253. SUCCESS
+  B5Q19 [Academic] Europe PMC '(Mathbaria OR Bakerganj OR Chhatak) AND cholera' (61 hits) -> O47 Mathbaria outbreak 2011 (PMC12039230; O1 counts in a figure only, as Agent 1
+        found); Stine 2008 EID XML unavailable and Bakerganj/Mathbaria 2004-2007 already sidecar rows 117-150. No row.
+  B5Q20 [WHO/Historical] WHO IRIS 'Bangladesh cholera assignment report' -> WER 49(14) (5 Apr 1974) district block for Bangladesh is under SMALLPOX (Rangpur 178/35,
+        Mymensingh 125/24 - smallpox CFRs), NOT cholera; WER 48(40) (Oct 1973) lists Dacca/Faridpur/Mymensingh/Tangail districts removed from the cholera infected-area list
+        (no counts; absence not recorded). Lead: WER infected-area district lists 1972-79 (presence) and national weekly notifications. No row.
+Sources found: ~22   Registered: index 249-253
+Rows added   : cholera_data_ai.csv 13 (Index 341-353); sentinel_positivity_ai.csv 0; cholera_presence_ai.csv 0
+Successful queries: 6/20 (Q8, Q11, Q14, Q15, Q16, Q18)
+Yield        : 30%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (yield >= 5%). Next (batch 6): remaining upazila attributions (EWARS 2019 W39-W45 charts? 2021 camp lists), Rangpur/Rajshahi/Khulna district
+               outbreaks with lab confirmation (Bengali + English), icddr,b sub-district surveillance (Chakaria, Mirzapur), 1980s-1990s ECPP district epidemics (open copies),
+               WER 1972-79 national weekly (log only).
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes); INFO national_subnational_overlap all documented.
+NOTE (Agent 5): Mirpur rows 342-345 are first-episode severe cholera in a shrinking cohort (lower bound); Chhatak/Mathbaria rows 352-353 are sampled patients (lower bound).
+
+=== BATCH 6 | PHASE 3 (deep validation: icddr,b repository special series, IEDCR outbreak investigations, divisions without rows (Rajshahi, Rangpur), Dhaka sub-areas) | BGD ===
+Completed: 2026-11-22 ~23:25
+Gap targeted : B (district outbreak investigations with lab confirmation 2010-2025, esp. Khulna/Rajshahi/Rangpur/Barishal), E (CRL/ICDDR,B 1976-1985 Dhaka and
+               Matlab annual counts), A (camp/upazila attribution 2021-2024)
+Queries      : 20
+  B6Q1  [WHO/Humanitarian re-mine] EWARS 2021 and ReliefWeb 2022-2023 bulletins (cache ewars2021, rw_eh_2022/2023) scanned for camp numbers in the cholera sections ->
+        none beyond the 2020 upazila split already entered (rows 100-101). No row.
+  B6Q3  [Institutional] IKR search 'Glimpse cholera epidemic outbreak' / 'Glimpse diarrhoea epidemic district' + Glimpse collection listing (IKR 6347, 166 issues
+        1979-2014; handles in cache/BGD_agent2_scripts/glimpse_handles.tsv) -> bulk harvest started in the background (cache/BGD_agent2/glimpse_all; text layers present);
+        mining is logged as a separate later query. No row in this query.
+  B6Q2  [Official] WebSearch 'IEDCR annual report outbreak investigations cholera confirmed Vibrio cholerae district pdf' -> no IEDCR reports (US vibriosis summaries). No row.
+  B6Q4  [Institutional] IKR ECPP outbreak papers: Faruque 1984 BMRCB (makeshift hospital), Faruque & Eusof 1986 Trop Doct, Khan 1990 BJM - restricted stubs; ICDDR,B
+        Special Publication 61 (makeshift treatment centre guidelines, 1997) - no counts. No row.
+  B6Q5  [Academic] WebSearch '"Bangladesh Medical Research Council Bulletin" cholera outbreak district' -> only items already on file. No row.
+  B6Q6  [Institutional] ICDDR,B Annual Report 1979 (IKR 3115, 142 pp, text layer) -> narrative (classical biotype reappearance, multiple resistance), no counts. No row.
+  B6Q7  [Academic] Europe PMC '(cholera AND Bangladesh AND (sentinel OR surveillance) AND IEDCR) 2021-2026' (67 hits) -> Cumilla General Hospital 2022-24 (977/49) and
+        camp surveillance 2017-2023 (17,252/588/239) already sidecar rows 107 and 91-106. No row.
+  B6Q8  [Academic] Nat Commun 2023 Cox's Bazar genomic epidemiology (PMC10290697) -> Europe PMC full text HTTP 500. No row.
+  B6Q9  [Institutional] IKR 'Water sources and the incidence of cholera in rural Bangladesh' -> CRL Scientific Report 16 (Dec 1978, OCR): Matlab 134 villages,
+        2,862 cases 1966-1975 (10-year aggregate; overlaps AI row 9) - not entered. Khan 1981 IJE / 1984 TGM restricted. No row.
+  B6Q10 [Linguistic bn] 'রাজশাহী OR চাঁপাইনবাবগঞ্জ OR নওগাঁ OR পাবনা OR সিরাজগঞ্জ কলেরা রোগী শনাক্ত ...' -> COVID/dengue only. No row (Rajshahi Division).
+  B6Q11 [Academic/Official] WebSearch '"cholera" detected samples IEDCR team district hospital ... Khulna OR Satkhira OR Barishal ...' -> Billah MM et al. 2026 Shaheed
+        Syed Nazrul Islam Med Col J 11(1):14-23 (IEDCR, Jashore Municipality, 13-20 Oct 2015): 'Of eight stool samples collected, three (37.5%) tested positive ... by
+        rapid dipstick test. Among these, two samples (25%) were culture-confirmed' -> AI row 354 (SEAR::BGD::Khulna::Jashore cCh 2) + sidecar row 369 (RDT 8/3).
+        Source 254. SUCCESS
+  B6Q12 [Official/Archive] IEDCR static page 'List of Outbreak Investigations done by IEDCR in 2015' (Wayback 20260314; live site SSL failure) -> 'Suspected cholera
+        case and contact tracing, Shibganj, Chapainababganj 31.03.2015'; 'Suspected cholera in Meherpur 16.05.2015' - no counts (as B2Q17); NBPH (IEDCR bulletin)
+        not online. No row.
+  B6Q13 [Academic] Amin et al. 2026 PLoS NTD (PLOS article page): no counts by area of residence (Table 1 age/year/season/sex only). No row.
+  B6Q14 [WHO/News] WebSearch WHO Bangladesh 2022 Dhaka outbreak by area (Jatrabari, Dakshinkhan, Mohammadpur, Mirpur, Sabujbagh) -> AWD/hospital totals and
+        sources already used by Agent 1 (Frontiers 2023, GTFCC 2022). No row.
+  B6Q15 [WHO/Historical] IRIS 'O139 Bangladesh cholera 1993' -> WER 'Cholera in 1993' Parts I/II (already mined by Agent 1). No row.
+  B6Q16 [Academic] Europe PMC '(Mirzapur OR Kumudini) AND cholerae AND surveillance' (53 hits) -> six-hospital study (PMC4779420, OA=N; Matlab/Kumudini already rows
+        37-38); seasonality paper PMC9151327 not open. No row.
+  B6Q17 [Humanitarian/Historical] WebSearch 1991-93 Rohingya camps cholera (MSF) + MSF reports 'MSF and the Rohingya 1992-2014' and 'Ten years for the Rohingya'
+        (downloaded, text) -> no cholera counts (a 1992 recollection only). No row.
+  B6Q18 [Linguistic bn] 'উখিয়া টেকনাফ রোহিঙ্গা ক্যাম্পে কলেরা আক্রান্ত শনাক্ত জন ২০২৪ ক্যাম্প নম্বর' -> 572/581 totals already on file; Heliyon 2024 = source 52. No row.
+  B6Q19 [Institutional] IKR 'Dacca cholera 1977 1978 hospital surveillance urban' (1976-1981 filter) -> CRL Scientific Report 14 'Ten years review of the age and sex
+        of cholera patients' (May 1978, OCR): rates by period 1966-72 / 1973-75 only. No row.
+  B6Q20 [News/Archive] WebSearch 'ProMED cholera Bangladesh district Vibrio cholerae confirmed outbreak upazila 2010-2018' -> no ProMED posts; items on file. No row.
+Sources found: ~15   Registered: index 254
+Rows added   : cholera_data_ai.csv 1 (Index 354); sentinel_positivity_ai.csv 1 (row 369); cholera_presence_ai.csv 0
+Successful queries: 1/20 (Q11)
+Yield        : 5%   (not below 5%)
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (yield 5% is not < 5%). Next (batch 7): mine the Glimpse harvest and the CRL 1978 International Scientific Review Meeting (274 pp,
+               OCR running) for 1970s-1990s district epidemics and Matlab/Dacca annual counts; further FETP/IEDCR outbreak write-ups in local journals.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes).
+
+=== BATCH 7 | PHASE 3 (deep validation: CRL/ICDDR,B special series 1975-1994, Glimpse newsletters, Health Sector bulletins, FETP/IEDCR write-ups) | BGD ===
+Completed: 2026-11-22 ~23:45
+Gap targeted : E (Matlab annual 1970-1981; Dacca hospital 1976/78/79/81/83-84; 1980s-1990s ECPP district epidemics), A (camp attribution 2021-2023), B (district
+               lab-confirmed outbreaks 2016-2025)
+Queries      : 20
+  B7Q1  [Historical/Institutional] CRL International Scientific Review Meeting Feb 1978 (IKR 4544, 274 pp scan, OCR), Directing Council Meeting 1974-79 (IKR 4545, OCR),
+        SRTAC 11th Mar 1977 (IKR 4543) -> programme reviews, no annual cholera counts by place. No row.
+  B7Q2  [Institutional re-mine] ICDDR,B ARs 1984, 1985, 1988 for the Dhaka 4% surveillance table (1988 missing from the sidecar): text only - AR 1985 '4% of patients
+        at the Dhaka Treatment Centre (DTC) during the last 5 years'; AR 1988 (PDF p.38) 'Vibrio cholerae was isolated from 11% of samples' (percent only). No row.
+  B7Q3  [Academic] WebSearch FETP/IEDCR outbreak write-ups in Bangladesh medical-college journals + SSNIMC journal archive pages -> only the Jashore 2015 article (B6Q11). No row.
+  B7Q4  [Official] WebSearch district Civil Surgeon 'Health Bulletin' cholera morbidity tables 2016-2019 -> none found (lead: WHO Health Sector monthly bulletins). No row.
+  B7Q5  [Humanitarian] WebSearch MSF Cox's Bazar cholera 2024 patient counts by facility -> none (WHO totals only). No row.
+  B7Q6  [WHO/Humanitarian] py/reliefweb.py 'Health Sector Cox's Bazar Monthly Bulletin' 2023-2026 (8 bulletins downloaded, cache/BGD_agent2/hsmb): Mar-Jul 2025 'zero
+        confirmed cholera'; March 2023 'Of the 59 cholera cases recorded in 12 weeks, 66% were detected in week 12 ... clustering of the cases in Camp 2W and Camp 6 in
+        Ukhiya' (59 = JHU Jan-Mar 2023 row; camp counts not given). No row.
+  B7Q7  [Institutional re-mine] ICDDR,B ARs 1985-1990 ECPP sections -> training and outbreak totals ('344 outbreaks ... 32,000 patients' 1985-89), Teknaf table already
+        sidecar 168-174; no district counts. No row.
+  B7Q8  [Official/Historical] WebSearch 'Statistical Yearbook of Bangladesh' cholera by district 1975-1990 -> no digitised editions found. No row.
+  B7Q9  [Institutional] IKR 'Matlab women children and health' -> chapter 'Diarrhoeal diseases: the Matlab experience' (IKR 4690) restricted; full book SP35 queued (Q15). No row.
+  B7Q10 [Academic] Europe PMC Chattogram-division cholera outbreak query (220 hits) -> Lancet Microbe 2025 Sitakunda (already AI row 36 / sidecar 69); BBS district
+        dataset (PMC11737758, imputation - not entered, B1Q7). No row.
+  B7Q11 [Academic] WebSearch banglajol V. cholerae in children at Dhaka Shishu / Chattagram Maa-O-Shishu / Rajshahi / Rangpur / Sylhet hospitals -> none. No row.
+  B7Q12 [Official/Technical] IEDCR AWD surveillance dashboard (surveillance.iedcr.gov.bd/awd): endpoints serve AWD case distributions by site (AWD, never cholera). No row.
+  B7Q13 [Institutional] CRL Scientific Report 2 (Khan, Curlin, Shahidullah 1977, IKR 4185, text): interview study of 1,044 cholera patients (a study sample, period not
+        a surveillance count). No row.
+  B7Q14 [Academic] Glass et al. 1982 AJE (Matlab 1966-1980 by year) via OUP: paywalled ('only available as a PDF ... no access'). No row.
+  B7Q15 [Institutional] ICDDR,B Special Publication 35 'Matlab: Women, Children and Health' (IKR 4011, 468-page scan; diarrhoea chapter pages OCR'd): review with
+        isolation percentages, no annual cholera counts. No row.
+  B7Q16 [WHO/Historical] Mosley et al. 1973 Bull WHO 49:381 (IRIS, text): Inaba cholera among vaccine-trial children 1968-71 by month (1970-71 season 56 cases in a
+        vaccinated child cohort; month columns ambiguous in the text layer) - not entered (trial cohort, not a population count). No row.
+  B7Q17 [Institutional] Glimpse issues downloaded so far (14 of 64 prioritised 1984-1995 issues; cache/BGD_agent2/glimpse_all) -> narrative; Glimpse 15(2) 1993 O139
+        epidemic '400-1150 cases per day' at the Dhaka CRSC (diarrhoea, not cholera counts). No row.
+  B7Q18 [WHO/Humanitarian] py/reliefweb.py WHO Cox's Bazar situation reports 2020-2023 -> fire/COVID/scabies sitreps only; no monthly cholera counts. No row.
+  B7Q19 [News] WebSearch '"IEDCR" "confirmed cholera" Bangladesh district outbreak 2016-2020 stool samples' -> no new events. No row.
+  B7Q20 [Linguistic bn] 'বরিশাল ভোলা বরগুনা পটুয়াখালী কলেরা শনাক্ত নমুনা ২০২২ OR ২০২৩ ...' -> bdnews24 Chattogram 17 Aug 2022 'seven of 20 samples' = earlier snapshot
+        of BITID sidecar row 125 (93/42, 15-24 Aug 2022); Barishal 2021 already sidecar 199. No row.
+Sources found: ~25   Registered: none
+Rows added   : cholera_data_ai.csv 0; sentinel_positivity_ai.csv 0; cholera_presence_ai.csv 0
+Successful queries: 0/20
+Yield        : 0%
+Consecutive sub-5% batches: 1
+Decision     : CONTINUE (1 of 3 consecutive sub-5% batches). Next (batch 8): remaining Glimpse issues as they download; IRIS WER 1970s infected-area lists (presence);
+               remaining sub-national academic series (Europe PMC by district names 2006-2025; Sylhet/Rangpur/Rajshahi focus); Bengali district news 2012-2019.
+
+=== BATCH 8 | PHASE 3 (deep validation: northern divisions, Wiens extraction remainder, WHO/WER 1972-1992 notes, Health Sector monthly bulletins 2024) | BGD ===
+Completed: 2026-11-23 ~00:15
+Gap targeted : B (Sylhet/Rangpur/Rajshahi/Mymensingh/Khulna/Barishal lab-confirmed counts 2006-2025), A (Cox's Bazar monthly 2024 by camp/host), E (1970s-1990s WHO notes)
+Queries      : 20
+  B8Q1  [Academic] PubMed MCP 'cholera Bangladesh (Sylhet OR Rangpur OR Rajshahi OR Mymensingh OR Dinajpur OR Kurigram)' 2000- (34 hits) -> affiliations only; no
+        district cholera counts. (Europe PMC returned HTTP 503 at the time.) No row.
+  B8Q2  [Linguistic bn] Khulna/Satkhira/Bagerhat/Jashore/Kushtia 'কলেরা শনাক্ত' -> Jashore 2023 (13/8) already sidecar row 157. No row.
+  B8Q3  [Academic/Dataset] Wiens 2023 cc_extractions.csv remainder (studies 1, 12, 14, 58, 72, 77, 78, 113, 130) -> all used by Agent 1 or without dates/places
+        (SK Hospital Mymensingh 25/7: no dates; Matlab study 77: no dates). No row.
+  B8Q4  [Official/Technical] GTFCC Bangladesh decks (4th surveillance meeting, 6th annual, 2023-24) -> network descriptions; no site-level counts. No row.
+  B8Q5  [WHO/Historical] IRIS 1985-1992 notes ('CHOLERA' 1987 WER 62(24); 'Gastroenteritis and cholera epidemic, 1991' WER 67(37)) -> neither concerns Bangladesh. No row.
+  B8Q6  [Institutional] Glimpse vol. 16 issues (1994; nos 2&3-6) -> narrative (O139 research news). No row.
+  B8Q7  [WHO] WebSearch WHO Bangladesh country-office annual report cholera by district 2022-2024 -> camp totals only (2022 70, 2023 81 - Cox's Bazar). No row.
+  B8Q8  [News/Academic] WebSearch 'cholera outbreak' Savar/Tongi/Gazipur/Narsingdi/Faridpur/Manikganj/Munshiganj -> none. No row.
+  B8Q9  [Technical] PubMed full text PMC12452190 (Microb Genom 2025, 273 V. cholerae genomes from seven hospitals, 2018-19; doi:10.1099/mgen.0.001437) -> per-site
+        isolate counts only in figures/Table S1 accessions; isolates, not case counts. No row.
+  B8Q10 [Linguistic bn] Sylhet/Sunamganj/Habiganj/Moulvibazar 'কলেরা শনাক্ত' -> measles news only. No row.
+  B8Q11 [Humanitarian] py/reliefweb.py BGD 'cholera district outbreak confirmed' 2005-2026 (12 hits) -> SEARO bulletins/UNICEF sitreps already used. No row.
+  B8Q12 [WHO/Historical] WER 47(23) (June 1972) full issue -> Bangladesh district data concern smallpox; no cholera breakdown. No row.
+  B8Q13 [Academic] Europe PMC '(cholera) AND Bangladesh AND (upazila OR sub-district) AND (cases OR outbreak) 2012-2026' (201 hits) -> items on file; Delduar (Tangail)
+        2022 gastroenteritis outbreak negative for V. cholerae (doi:10.1002/hsr2.73173 - absence not recorded). No row.
+  B8Q14 [Academic] PubMed metadata for the Delduar 2022 outbreak and a Sundarbans cyclone paper (India) -> not cholera / not Bangladesh. No row.
+  B8Q15 [Humanitarian] UNICEF Bangladesh Humanitarian Situation Report No. 73 (Jan-Sep 2025): '54 cholera cases were confirmed in the Rohingya camps and one case
+        in the host community' = EWARS 2025 total already on file (55; host case = Ramu row 296). No row.
+  B8Q16 [Institutional] Glimpse harvest stopped after 17 issues (vols 1-2, 8, 12, 14-17): no surveillance counts in any issue. No row.
+  B8Q17 [WHO/Historical] WER 55(22) 1980 multiply-resistant V. cholerae note -> already Agent 1 source 48 (presence rows). No row.
+  B8Q18 [Academic] PubMed '(cholera OR AWD OR diarrhoea) outbreak investigation Bangladesh IEDCR' 2023- (7 hits) -> qualitative/AJS/miRNA/sociogenic papers. No row.
+  B8Q19 [Linguistic bn] Mymensingh/Jamalpur/Sherpur/Netrokona/Kishoreganj 'কলেরা শনাক্ত' -> measles/flood news only. No row.
+  B8Q20 [WHO/Humanitarian] WHO publication page 'Health Sector Cox's Bazar Monthly Bulletin September 2024' -> cdn.who.int pattern for Jun-Dec 2024 bulletins
+        (cache/BGD_agent2/hsmb2024): monthly culture-positive cholera with Rohingya/host split -> AI rows 355 (July 2024: 63 = 61 + 2), 356 (August: 68 = 64 + 4),
+        357 (November: 110; internal conflict with the December bulletin's '122 cases in the previous month', confidence 0.6). September (59 = 47 + 12), October
+        (48 = 45 + 3) and December (158 = 158 + 0) appended as cross-checks to AI rows 131, 132 and 24 (identical periods, different publishers). Sources 255-257. SUCCESS
+Sources found: ~25   Registered: index 255-257
+Rows added   : cholera_data_ai.csv 3 (Index 355-357); sentinel_positivity_ai.csv 0; cholera_presence_ai.csv 0
+Revisions    : Index 24, 131, 132 (append-note cross-checks, --agent 2)
+Successful queries: 1/20 (Q20)
+Yield        : 5%   (not below 5%)
+Consecutive sub-5% batches: 0 (reset)
+Decision     : CONTINUE. Next (batch 9): Health Sector Cox's Bazar monthly bulletins 2021-2023 and Jan-Feb 2025 (WHO cdn) for monthly culture-confirmed counts and
+               camp/host splits; WHO Bangladesh Rohingya sitreps 2020-2023 on who.int; remaining sub-national checks.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes).
+
+=== BATCH 9 | PHASE 3 (deep validation: WHO/Health Sector Cox's Bazar document series 2017-2026 - sitreps, quarterly/monthly bulletins, EWARS re-mine; recent 2026; academic follow-ups) | BGD ===
+Completed: 2026-11-23 ~00:25
+Gap targeted : A (Cox's Bazar 2017-2018 sub-annual; 2020-2021 weekly; Sep 2023-Mar 2024; 2026-10..11 recent), C (site positivity), B (district outbreaks 2022-2026)
+Queries      : 20
+  B9Q1  [WHO/Humanitarian] WebSearch '"Health Sector Cox's Bazar" "Monthly Bulletin" 2023 OR 2022 OR 2021 who.int' -> medbox.org copy of Health Sector Bulletin #15
+        (Apr-Jun 2021) -> AI row 358 (Q2 2021: 24 culture-confirmed). Source 258. SUCCESS
+  B9Q2  [Humanitarian] py/reliefweb.py BGD 'Health Sector Bulletin' 2019-2022 (16 hits; cache/BGD_agent2/hsb2122) -> Bulletins No. 14, 16, 17, 18 -> AI rows 359 (Teknaf host
+        Q1 2021 cCh 1), 360 (Q3 2021 cCh 65), 361 (Q4 2021 sCh 98), 362 (Q4 2020 sCh 21), 363 (Q1 2022 sCh 53); sidecar rows 370-371 (2,245/98 and 2,097/53 RDT). Sources 259-262. SUCCESS
+  B9Q3  [Humanitarian] healthcluster.who.int Health Sector Bulletin #13 (Jul-Dec 2020) -> 18 vs 21 for Q4 2020: cross-check appended to row 362 (no new row).
+  B9Q4  [Humanitarian] healthcluster.who.int Health Sector Bulletin #12 (May-Jul 2019, cache/BGD_agent2/hc2019) -> preparedness only (RDT kit distribution). No row.
+  B9Q5  [WHO/Humanitarian] py/reliefweb.py BGD 'Rohingya crisis WHO Bangladesh situation report' 2020-2022 (59 sitreps, cache/BGD_agent2/whosr2022) -> 2021 series:
+        bi-weekly RDT-positive counts weeks 1-26 (rows 365-375: 2, 2, 2, 4, 2, 4, 7, 13, 3, 16, 17) and weekly weeks 27-36 (rows 376-385; sCh = RDT-positive +
+        culture-positive RDT-negatives, chaining exactly into the stated year-to-date totals 84 -> 127 -> 143 -> 163 -> 170 -> 194; cCh = culture-confirmed).
+        Date-label errors resolved from EWARS week numbers (#7, #8, #15 'week 29 (5-11 July)', #16 'week 29' = week 30). Weeks 5-6 and 11-12 not entered (no
+        positive period count). 2020 sitreps: cholera only as 2020 cumulative (22, 'verified') - not entered. Sources 264-279. SUCCESS
+  B9Q6  [WHO/Humanitarian] py/reliefweb.py BGD 'Rohingya Refugee Crisis WHO Bangladesh Bi-Weekly Situation Report' Jan-Sep 2019 (#1-#17, cache/BGD_agent2/whosr2019a)
+        -> sitrep #8: 'During week 15, two culture-confirmed cases of cholera were reported from the Teknaf host community' -> AI row 364 (Teknaf W15 2019 cCh 2).
+        Source 263. SUCCESS
+  B9Q7  [Official] WebSearch BBS 'Bangladesh Environment Statistics 2020' district cholera table -> Wayback copies of 'Bangladesh Statistics 2020' (pocket book) and
+        Statistical Yearbook 2022 (589 pp., cache/BGD_agent2/bbs_syb2022): diarrhoea only, no cholera; the Environment Statistics 2020 PDF itself not found
+        (Agent 1 B6Q16 likewise). No row.
+  B9Q8  [WHO re-mine] EWARS 2021 weekly bulletins (cache/BGD_agent2/ewars2021, B1) cholera bullets W36-W52 -> year-to-date snapshots W37 216/75, W38 241/83, W39 272/96,
+        W41 309/123, W42 314 (internally inconsistent split 240+76=316 and culture 112 < W41's 123: cCh blank, confidence 0.7), W43 328/132, W44 339/135, W45 343/135,
+        W46 346/135, W47 350/135 (AI rows 386-395; same 4 Jan 2021 start as rows 102-104; nested chain, the builder takes residuals) and W48 weekly 1 RDT-positive
+        (row 396). Gives weekly resolution of the Sep-Nov 2021 camp surge (W37-W40 increments 22, 25, 31, 23). Sources 280-290. SUCCESS
+  B9Q9  [WHO] py/reliefweb.py BGD 'WHO Cox's Bazar Situation Report' 2024-06..2026-11 (19 unused monthly sitreps, cache/BGD_agent2/cxbsr2526) -> July 2024: 'a peak of
+        20 weekly cases in mid-July (Epi week 28)' -> AI row 397 (W28 2024, 7-13 Jul, cCh 20; the W28 EWARS bulletin is missing on ReliefWeb); May 2026: 'One confirmed
+        cholera case had been reported in the host population in the previous month' -> AI row 398 (April 2026 cCh 1). December 2024 sitrep (148 Dec / 122 Nov) appended
+        to rows 24 and 357 (third December value; agrees with 122 for November). 2025 statements (Aug 3, Sep 4, 'seven cases since the OCV campaign') already covered
+        by weekly rows. Sources 291-292. SUCCESS
+  B9Q10 [WHO] who.int/bangladesh/publications-detail listing (WebFetch) -> new 'Weekly Epidemiological Bulletin #Week 41, 2026' (11-17 Oct 2026, published 1 Nov 2026,
+        cache/BGD_agent2/ewars2026_who): AWD only, no cholera section (as W32-W39 2026); the 'Week 2, 2026' page links the W1 bulletin (row 297). No row.
+  B9Q11 [WHO] py/reliefweb.py BGD 'WHO Cox's Bazar Rohingya emergency crisis Situation Report' 2022-08..2024-06 -> Jan-May 2024 sitreps (cache/BGD_agent2/cxbsr23): May 2024
+        'a single culture-confirmed case ... a decrease from the three cases reported in the previous month ... culture testing was initiated in only two of the 24
+        sentinel sites from April 2024' -> AI row 399 (April 2024 cCh 3; weekly row 262 shows 1). Source 293. SUCCESS
+  B9Q12 [WHO] WebSearch 'Health Sector Cox's Bazar Monthly Bulletin 2023 Sep-Dec cholera' -> who.int page of the October 2023 sitrep -> cdn sitreps/2023 folder; Sep, Nov,
+        Dec by the same file pattern (cache/BGD_agent2/cxbsr2023; Jan-Aug 404) -> AI rows 400-403: Sep 2023 sCh 5, Oct 9, Nov 14, Dec 3 (RDT-positive AWD/cholera
+        suspects; each month repeated in the next report; culture testing stopped 31 Aug 2023 when funding ended). Sources 294-297. SUCCESS
+  B9Q13 [Humanitarian] py/reliefweb.py BGD 'WHO situation report Rohingya Cox's Bazar 2023' 2022-08..2024-01 -> no WHO monthly sitreps for 2023 on ReliefWeb. No row.
+  B9Q14 [Linguistic bn] 'কলেরা শনাক্ত রোগী হাসপাতাল অক্টোবর নভেম্বর ২০২৬ জেলা আইইডিসিআর' -> Daily Star Bangla 2 Oct 2026 (WER 2025 national figures: 2025 22,709;
+        2024 24,758; 2023 23,369 - national, Agent 1 remit), bdnews24 16 Nov 2026 (OCV campaign, no counts). No sub-national count. No row.
+  B9Q15 [WHO re-mine] WHO Bangladesh weekly sitreps Nov 2017-Dec 2018 (57, cache/BGD_agent2/who_sitrep1718) re-read for numeric cholera statements -> sitrep #25:
+        'Field investigation of two case-patients with positive Cholera RDT results in Leda, Nayapara were conducted on 1 May and 4 May 2018' (week-18 paragraph) ->
+        AI row 404 (SEAR::BGD::Chattogram::Cox's Bazar::Teknaf, 30 Apr-6 May 2018, sCh 2; first sub-annual 2018 row). Sitrep #50 week-44 'cluster of RDT positive
+        suspected cholera cases' (host community): presence record already on file (writer rejected the duplicate). Sources 298-299. SUCCESS
+  B9Q16 [WHO/Humanitarian] cdn.who.int health-sector-bulletin folder, file pattern from the 2024 bulletins applied to Jan-May 2024 and Jan-Dec 2023 (16 of 17 found,
+        cache/BGD_agent2/hsmb_guess) -> April 2023: 'A total of 40 cases were added in April, bringing the total to 99 by the end of April 2023' -> AI row 405 (April
+        2023 sCh 40; covers the W15 2023 bulletin missing on ReliefWeb). May 2024 bulletin corroborates row 399 (note appended). Jan-Mar 2024: no counts (no culture;
+        AWD trends only). Source 300. SUCCESS
+  B9Q17 [Institutional] IKR 'Health and Demographic Surveillance System Matlab 2022' -> HDSS registration volumes only; HDSS 2013 annual report (cache/BGD_agent2/
+        ikr_hdss2013) checked: no cholera counts (demographic events and causes of death). No row.
+  B9Q18 [WHO/recent] cdn.who.int probes for the October 2026 WHO Cox's Bazar sitrep, Health Sector monthly bulletins Aug-Oct 2026 and EWARS W40/W42/W43 2026 -> all 404
+        (September 2026 sitrep found = row 22 source). Recent gap 2026-10-01..2026-11-22 remains for Cox's Bazar. No row.
+  B9Q19 [Academic] PubMed '(cholera OR Vibrio cholerae) AND Bangladesh AND (outbreak OR flood) AND (district OR upazila)' 2024- (34 hits; PMC full text) -> Khanam et al.
+        2025 BMJ Glob Health (doi:10.1136/bmjgh-2024-016571): 273 culture-confirmed of 1,580 enrolled AWD patients, icddr,b Dhaka Hospital + Dakshinkhan Field Office,
+        Mirpur/Dakshinkhan residents, 21 Aug 2022-20 Aug 2023 -> sidecar row 372. Chattogram 2023 (doi:10.1002/hsr2.72844) and Cumilla 2022-24 (doi:10.1016/
+        j.ijregi.2026.100916) already Agent 1 sources 50 and 54; Delduar 2022 negative for V. cholerae. Source 301. SUCCESS
+  B9Q20 [Institutional/Historical] IKR 'refugee camp Teknaf Ukhia cholera diarrhoea' -> Khan 1981 ICDDR,B Scientific Report 45 (re-downloaded + OCR; = source 85, Dacca
+        camps and police stations 1974-75, rows 133-144 already on file; page image confirms printed Mohammadpur 1975 = 171 - row 138 discrepancy note stands);
+        Khan & Shahidullah 1982 TRSTMH and Khan & Munshi 1983 restricted. No row.
+Sources found: ~45   Registered: index 258-301
+Rows added   : cholera_data_ai.csv 48 (Index 358-405); sentinel_positivity_ai.csv 3 (rows 370-372); cholera_presence_ai.csv 0 (duplicate rejected)
+Revisions    : Index 362 (B9Q3), 24 and 357 (B9Q9), 399 (B9Q16) - append-note cross-checks, --agent 2
+Successful queries: 11/20 (Q1, Q2, Q5, Q6, Q8, Q9, Q11, Q12, Q15, Q16, Q19)
+Yield        : 55%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (yield >= 5%; 9 of 12 batches). Next (batch 10): remaining Cox's Bazar document gaps (2022 monthly sitreps for Dec 2022; Jan-Aug 2023 WHO sitreps
+               under other file names; 2019 Sep-Oct weekly from sitreps #18-#22 text; 2020 Q2-Q3), other divisions (Rajshahi/Rangpur/Sylhet/Barishal/Khulna lab-confirmed
+               outbreaks 2015-2026 via IEDCR/DGHS press and journals), historical sub-national 1972-1999.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes).
+
+=== COUNT-BASIS EVIDENCE (batch 9) ===
+source_key: AI:264-279 | years: 2021 | field: sCh/cCh | proposed basis: sCh suspected (RDT-positive AWD; weeks 27-36 also culture-positive RDT-negatives), cCh confirmed (culture)
+  | coverage: subset (Cox's Bazar camps + host communities, 20-23 sentinel testing sites) | quote: 'A total of 17 Rapid Diagnostic Test (RDT) positive cases for Acute Water
+  Diarrhea (AWD) were reported in the reporting period (week 25- 26)'; 'Since 1 January, there have been 194 cases ... of Acute Watery Diarrhoea (AWD) that have been tested
+  positive Rapid Diagnostic Tests (RDTs)/bacteriological culture confirmed cases for cholera' | URL: https://reliefweb.int/attachments/cc8bd294-35c7-39a6-9e4e-f9d5459d6e0d/ (sitrep #18)
+source_key: AI:280-290 | years: 2021 | field: sCh/cCh (cumulative year-to-date) | proposed basis: as AI:106-108 (EWARS 'Cholera RDT positive/culture cases'; culture provisional)
+  | coverage: subset (camps + host) | quote: 'Total Two hundred and seventy-two (272) Cholera RDT positive/culture cases reported as of W39 2021. Out of those 96 were confirmed
+  by culture' | URL: https://cdn.who.int/media/docs/default-source/searo/bangladesh/bangladesh---rohingya-crisis---pdf-reports/ewars/2021/ewars-w39-2021.pdf
+source_key: AI:294-297 | years: 2023 (Sep-Dec) | field: sCh | proposed basis: suspected (RDT-positive only; no culture Sep 2023-Mar 2024) | coverage: subset (Rohingya camps)
+  | quote: 'this data should be treated with caution because there has been no culture detection since UNICEF stopped funding this activity with Icddr, b at the end of August
+  2023' | URL: https://cdn.who.int/media/docs/default-source/searo/bangladesh/bangladesh---rohingya-crisis---pdf-reports/sitreps/2023/who-cox-s-bazar-rohingya-emergency-crisis-situation-report-october-2023.pdf
+source_key: AI:293 | years: 2024 (Apr) | field: cCh | proposed basis: confirmed (culture) | coverage: partial (culture at 2 of 24 sentinel sites from April 2024) | quote: 'culture
+  testing was initiated in only two of the 24 sentinel sites from April 2024' | URL: https://reliefweb.int/attachments/a6c388c6-ecfa-4c65-bf26-21be3c712c76/who-cxb-monthly-sitrep-may-2024.pdf
+source_key: AI:300 | years: 2023 (Apr) | field: sCh | proposed basis: suspected+confirmed (RDT and/or culture positive) | coverage: subset (camps) | quote: 'A total of 40 cases were
+  added in April, bringing the total to 99 by the end of April 2023' (March bulletin: 'cholera cases both on RDT and or Culture tests') | URL: https://cdn.who.int/media/docs/default-source/searo/bangladesh/bangladesh---rohingya-crisis---pdf-reports/health-sector-bulletin/2023/04-health-sector-cox_s-bazar-monthly-bulletin-april-2023.pdf
+
+=== BATCH 10 | PHASE 3 (deep validation: re-mines of downloaded document series, WHO archive pages, SEARO regional bulletins, 2018-2019 Health Sector bulletins, northern divisions) | BGD ===
+Completed: 2026-11-23 ~01:05
+Gap targeted : A (Cox's Bazar 2018-2019 and 2024 suspected-case series; Q4 2021), E (historical Teknaf/Dhaka 1978-1990), B (Rajshahi/Rangpur/Barishal 2018-2026)
+Queries      : 20
+  B10Q1 [Institutional re-mine] ICDDR,B ARs 1984-1990 (Agent 1 cache) -> AR 1989 Table 5 'Clinical services and the results of microbiological culture in Teknaf,
+        1985 to 1989' (V. cholerae isolated 24/201/83/181/93) -> entered as AI rows 406-410, then RETRACTED (revise_observation.py --delete): Agent 1 had already routed
+        the same table to sentinel_positivity_ai.csv rows 168-171/174 (treatment-centre positivity). Duplicate - no net row. Lesson applied: check the sidecar and
+        metadata for prior use before entering re-mined data.
+  B10Q2 [Institutional re-mine] ICDDR,B ARs 1995-2009 ECPP/ECPU sections (cache/BGD_agent2/ikr_ar9509) -> rectal-swab positivity as percentages only (1996-2000, 2003)
+        and sentinel-site totals already in the sidecar (Bakerganj/Mathbaria/Chhatak/Chaugachha, Agent 1 sources 61-72); government epidemic counts are AWD. No row.
+  B10Q3 [WHO re-mine] WHO bi-weekly sitreps #18-#26 2019 (cache/BGD_agent2/who_sitrep2019) -> sitrep #21: 'Since 14 September 2019, there have been 88 cases of Acute
+        Watery Diarrhoea (AWD) that have tested positive by cholera Rapid Diagnostic Tests (RDTs), or culture, or are linked to these cases as of 22 October 2019' ->
+        AI row 411 (nests inside the 5 September chain, rows 108-109). Source 302. SUCCESS
+  B10Q4 [WHO] py/reliefweb.py 'Rohingya crisis WHO Bangladesh Monthly Situation Report' 2022-06..2023-09 -> only #4 (April 2022, already harvested). No row.
+  B10Q5 [WHO] WebSearch who.int Cox's Bazar sitreps Oct-Dec 2022 -> WHO Rohingya-crisis situation report archive page (WebFetch) -> 2021 bi-weekly sitrep #19 link on
+        cdn; #21 by the same pattern (#20, #22, #23 404; cache/BGD_agent2/whosr2021b) -> AI rows 412 (W37 2021: 22/4), 413 (W38: 26/2), 414 (W42: 10/3). Cross-checks
+        appended to rows 390 (W42 year-to-date 316 vs 314) and 385 (W36 restated). Sources 303-304. SUCCESS
+  B10Q6 [News/Academic] WebSearch Barishal division 2022 outbreak IEDCR stool samples -> only the April 2021 outbreak (Khan 2023 Front Public Health; OSIR Bakerganj
+        2021; Barguna 2021) = sidecar rows 70-71, 108-109, 199 already. No 2022 laboratory data. No row.
+  B10Q7 [Linguistic bn] 'কলেরা শনাক্ত রংপুর দিনাজপুর কুড়িগ্রাম রাজশাহী নওগাঁ চাঁপাইনবাবগঞ্জ ...' -> diarrhoea news (Chapainawabganj Jan 2026, Joypurhat) without cholera
+        confirmation; Bogura/Kishoreganj 2011 already rows 10-11. No row.
+  B10Q8 [Institutional/Historical] IKR 'Burmese refugees Cox's Bazar 1978 epidemic' -> ICDDR,B Protocol 1978-016 (Ledha camp, Teknaf; OCR): household diarrhoea survey
+        (16 of 233 persons), no cholera counts; Khan & Munshi 1983 restricted. No row.
+  B10Q9 [Academic] PubMed 'Rohingya cholera' 2022- (10 hits) -> Van Boetzelaer 2020 PLoS One (MSF; 21 RDT-positive, 17 culture-confirmed, 12 May-2 Nov 2019) entered as
+        row 415, then RETRACTED: Agent 1 had registered the paper (Index 83) and documented it as corroboration only (camp subset; = sidecar row 99). No net row.
+  B10Q10 [WHO] cdn.who.int probes for 2022 monthly sitreps #5-#12 and Jan-Aug 2023 monthly sitreps (cache/BGD_agent2/whosr2022b) -> all 404. No row.
+  B10Q11 [Academic] Shaly et al. 2026 J Glob Health (doi:10.7189/jogh.16.04024; PMC full text): icddr,b DTC surveillance, under-5 only, 2018-2023, V. cholerae 83 among
+        3,298 single-pathogen children - under-5 subset of the camp surveillance already in sidecar rows 92-103, mixed infections excluded, serogroup mixed ('O1 and other
+        Vibrio spp.'). Not entered. No row.
+  B10Q12 [WHO/Regional] py/reliefweb.py 'WHO South-East Asia Region Epidemiological Bulletin' 2023-2026 (59 editions, cache/BGD_agent2/searo_epib) -> 2024 16th-24th editions:
+        Cox's Bazar upsurge cumulative snapshots from 23 June 2024 with all reported cases and culture-confirmed: to 4 Aug 94/76, 3 Sep 176/154, 15 Sep 205/188,
+        29 Sep 231/203, 13 Oct 246/213, 10 Nov 304/268, 17 Nov 336/294 (parts sum to 334) -> AI rows 417-423 (same start as rows 26 and 80; the only suspected-case series
+        for the 2024 surge, whose weekly/monthly rows are culture-confirmed only). 15th edition (23 Jul: 76/65) appended to row 80 (77/65). 2023 and 2025 editions: no
+        Bangladesh cholera counts. Sources 306-312. SUCCESS
+  B10Q13 [WHO/Humanitarian] WebFetch healthcluster.who.int key-resources -> Health Sector bulletins Sep 2018, 7 Sep-31 Dec 2018 (No. 07), Jan-Mar 2019, Mar-May 2019
+        (cache/BGD_agent2/hc1819) -> No. 07: 'A total of 8 Cholera RDT positive cases were reported in November in both the camps and among the host community' -> AI
+        row 416 (November 2018 sCh 8). Sep 2018 bulletin states no confirmed cholera in the camps (absence - not recorded). Source 305. SUCCESS
+  B10Q14 [Institutional] IKR 'Health and Science Bulletin cholera outbreak investigation' -> issues end at vol. 14 no. 1 (June 2016); 2002-2016 issues already harvested by
+        Agent 1 (B11Q8). No row.
+  B10Q15 [WHO] WebSearch EWARS 'Week 50-52 2024' -> bangladesh.un.org mirrors (cache/BGD_agent2/un_bd_ewars): EWARS W22 2024 and the May 2024 sitrep, both already used
+        (rows 265, 399). No row.
+  B10Q16 [Institutional re-mine] ARs 1983-1988 for Dhaka Treatment Centre 4% surveillance counts (sidecar years missing 1983-85, 1988) -> narrative only (AR 1985 'cases
+        declined from a peak of 100,000 to 75,000 annually' = all diarrhoea). No row.
+  B10Q17 [WHO/Regional] WebSearch 2023 'Epidemiological Highlights' weeks 40-48 -> not found; WHO multi-country cholera external situation reports list Bangladesh (Cox's
+        Bazar) from the WHO dashboard (= cholera_data_who.csv baseline; Agent 1 B5Q1/B10Q16-17). No row.
+  B10Q18 [Official/Academic] WebSearch IEDCR outbreak investigations 2024-2025 -> SSNIMC J 2026 11(1):262 (Afreen et al., cache/BGD_agent2/ssnimc262): Muktagacha
+        (Mymensingh) March 2018 AWD outbreak, 2 of 8 stools RDT-positive but all 8 culture-negative for Vibrio - not cholera-confirmed; not entered. No row.
+  B10Q19 [Humanitarian] WebSearch Bhasan Char cholera 2025-2026 -> OCV campaign and UNICEF sitrep No. 76 context only; no Bhasan Char cholera counts. No row.
+  B10Q20 [Humanitarian] IFRC GO operation updates MDRBD018 OU23/OU25 (Cox's Bazar population movement; cache/BGD_agent2/ifrc_mdrbd018) -> cholera only as a hazard. No row.
+Sources found: ~40   Registered: index 302-312 (and Index 83 re-registration returned the existing Agent 1 entry)
+Rows added   : cholera_data_ai.csv 12 net (Index 411-414, 416-423); 6 added and retracted (406-410, 415 -> retracted_rows_ai.csv); sentinel_positivity_ai.csv 0; presence 0
+Revisions    : Index 385, 390 (B10Q5), 80 (B10Q12), 416 (reporting date = issue date), deletions 406-410 and 415 - all --agent 2
+Successful queries: 4/20 (Q3, Q5, Q12, Q13)
+Yield        : 20%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE (yield >= 5%; 10 of 12 batches). Next (batch 11): remaining Cox's Bazar document series (2018 Health Sector bulletins Feb/Apr/Jun; EWARS 2017;
+               2020 Q2-Q3 sitreps; 2025 monthly bulletins Aug-Dec), sub-national historical (1972-1975 WHO/CRL district reports), Chattogram/Sylhet/Khulna lab-confirmed
+               events 2016-2026, recent October-November 2026.
+Validator    : exit 0, ERROR 0, WARN 19 (unchanged classes).
+
+=== COUNT-BASIS EVIDENCE (batch 10) ===
+source_key: AI:306-312 | years: 2024 (23 Jun-17 Nov) | field: sCh/cCh (cumulative from 23 June) | proposed basis: sCh = all reported cases (RDT-positive AWD/suspected incl.
+  culture-positive; definition shifts from 'RDT-positive ... of which N culture-positive' (16th edition) to 'culture-confirmed + RDT-positive' (18th-24th)), cCh = culture-confirmed
+  | coverage: subset (Cox's Bazar camps + host communities, Ukhiya and Teknaf) | quote: 'From 23 June to 29 September, 231 cases were reported, including 203 culture-confirmed
+  cases and 28 rapid diagnostic test positive acute watery diarrhea (AWD) cases' | URL: https://reliefweb.int/attachments/4325648f-5fab-4b42-bd52-ef67adefc233/9789290229643-eng.pdf
+source_key: AI:305 | years: 2018 (Nov) | field: sCh | proposed basis: suspected (cholera RDT-positive AWD) | coverage: subset (camps + host) | quote: 'A total of 8 Cholera RDT
+  positive cases were reported in November in both the camps and among the host community' | URL: https://healthcluster.who.int/docs/librariesprovider16/meeting-reports/health-sector-bulletin-december-2018.pdf
+source_key: AI:302 | years: 2019 (14 Sep-22 Oct) | field: sCh | proposed basis: suspected incl. epidemiologically linked ('tested positive by cholera RDTs, or culture, or
+  are linked to these cases') | coverage: subset (camps + host, mainly Teknaf) | URL: https://reliefweb.int/attachments/904ad5b5-172a-3171-b2d5-2cfe4c3b25f2/sitrep21cxbban2019.pdf
+
+=== BATCH 11 | PHASE 3 (archives: Wayback CDX listings of the WHO SEARO Bangladesh cdn folders; WHO IRIS; historical ICDDR,B/CRL; recent Oct-Nov 2026) | BGD ===
+Completed: 2026-11-23 ~01:30
+Gap targeted : A (Cox's Bazar documents missing on ReliefWeb: 2020 W51-53, 2022 Jun-Dec, 2023 Q1-Q2/Jul/Aug, 2023 W44-W52, 2024-2026 months), E (Matlab 1983-1993, Teknaf 1976-1984,
+               1970s CRL), recent 2026-10..11
+Queries      : 20
+  B11Q1 [Archive/WHO] Wayback CDX 'cdn.who.int/.../bangladesh---rohingya-crisis---pdf-reports/sitreps/2020-2023/*' -> 13 files not on ReliefWeb (2022 Jun-Dec monthly,
+        2023 Q1/Q2/Jul/Aug, EWARS W44 2023, sitrep #37 2020; cache/BGD_agent2/cdx_sitreps) -> AI rows 424 (weeks 51-53 2020: 4 RDT-positive) and 425 (Q2 2023: 43
+        culture-confirmed; covers EWARS weeks missing on ReliefWeb). 2022 monthly reports: qualitative; Q1, Jul, Aug 2023 duplicate weekly rows (not entered). SUCCESS
+  B11Q2 [Archive/WHO] Wayback CDX '.../ewars/2023/*' -> weeks 45-52 2023 (missing on ReliefWeb; cache/BGD_agent2/ewars2023_cdx) -> AI rows 426 (W45: 10), 427 (W48: 2),
+        428 (W49: 2) and 429 (epi weeks 1-52 2023: 158 = 77 RDT-positive + 81 culture-confirmed, the first 2023 suspected-case total). W46 ('13 new suspected' vs a
+        year-to-date rise of 3) not entered. Sources 313-318. SUCCESS
+  B11Q3 [Archive/WHO] CDX health-sector-bulletin/2022-2026, sitreps/2026, ewars/2026 -> April 2026 WHO sitrep (not on ReliefWeb): 'No confirmed cholera cases in the past
+        four months' - contradicts the May report's April host case (row 398): conflict note appended, confidence 0.8 -> 0.6. No new row.
+  B11Q4 [Archive] CDX survey of the whole pdf-reports tree -> Health Sector Bulletins No. 2, 4, 5, 6, 11 (cache/BGD_agent2/hsb_series): No. 11 = row 108 figure (120,
+        5 Sep-5 Nov 2019); others qualitative. No row.
+  B11Q5 [Archive] CDX sitreps/sitreps-2020 -> all 2020 weekly sitreps already harvested from ReliefWeb. No row.
+  B11Q6 [Archive] CDX ewars/donor-alerts + Public Health Situation Analysis May 2018 (cache/BGD_agent2/donor_alerts) -> burden estimate (~110,000) and preparedness only. No row.
+  B11Q7 [Academic] PubMed '(cholera OR Vibrio cholerae) AND (Cox's Bazar OR Rohingya OR Ukhiya OR Teknaf)' 2023- (16) -> genomic (Taylor-Brown 2023 Nat Commun),
+        OCV coverage, DTC 2018 surveillance (Faruque 2021: no FDMN cholera) - overlap the icddr,b camp surveillance already in the sidecar. No row.
+  B11Q8 [Archive/WHO] CDX sitreps/2024-2025 -> April 2024 and July 2025 sitreps (cache/BGD_agent2/sr_jul2025): qualitative. No row.
+  B11Q9 [Institutional/Historical] IKR 'Cholera Research Laboratory annual report 1972 1973 Matlab hospital' -> SRTAC 11th meeting 1977 and ICDDR,B Protocol 1980-033
+        (Dacca/Matlab biotypes; OCR): NAG vibrio counts only (167/207/413, Dacca 1975-77), no cholera counts. No row.
+  B11Q10 [Archive] CDX search of the whole SEARO Bangladesh cdn tree for cholera/AWD/outbreak file names -> diphtheria and scabies reports only. No row.
+  B11Q11 [WHO/Historical] WHO IRIS search 'Bangladesh cholera district' -> WER 73(43) 1998 'Diarrhoeal diseases, Bangladesh' (185,000 flood diarrhoea cases - AWD)
+        and Hughes et al. 1982 Bull WHO (Matlab neighbourhood transmission study). No row.
+  B11Q12 [WHO] WHO IRIS WER 95(11) 2020 'Evaluation of the EWAR system for the Rohingya crisis' -> no cholera counts. No row.
+  B11Q13 [Historical] cached WER annual cholera reports 1960-2012 (cache/NPL_agent4/wer_cholera_*) scanned for Bangladesh sub-national mentions -> none. No row.
+  B11Q14 [Linguistic bn] 'রোহিঙ্গা ক্যাম্পে কলেরা রোগী শনাক্ত অক্টোবর নভেম্বর ২০২৬ উখিয়া টেকনাফ' -> July 2026 flood news, no cholera counts. No row.
+  B11Q15 [Academic] PubMed 'Matlab AND cholera[Title]' -> Giebultowicz 2011 Health Place (PMC3056893; NCBI efetch XML) Table 1 Matlab laboratory-confirmed cholera
+        1983-2003 (825, 452, 467, 788, 414, 342, 63, 47, 229, 722, 1147, 739 ...) = JHU baseline UID 10940 (SEAR::BGD::Chattogram::BD-09) already - not re-entered.
+        Side finding: JHU UID 21127 rows at SEAR::BGD::Chattogram::BD-11 (Cox's Bazar) 2017-2020 carry weekly values of ~3,000 and a 2020 total of 94,293 - EWARS AWD
+        magnitudes, not cholera (flag for Agent 7). No row.
+  B11Q16 [WHO/recent] WHO SEARO Epidemiological Bulletin 2026 editions 22 (19 Oct-1 Nov) and 23 (2-15 Nov) (cdn, cache/BGD_agent2/searo2026) -> Cox's Bazar dengue only,
+        no cholera section. Recent gap 2026-10..11 remains. No row.
+  B11Q17 [News/Institutional] WebSearch Feni/Noakhali/Lakshmipur August 2024 flood cholera -> AWD counts (488; 1,397) and icddr,b flood response (RDT use at Noakhali
+        UHCs, no results). No row.
+  B11Q18 [Institutional re-mine] ICDDR,B ARs 1980-1983 (Agent 1 cache) for Teknaf station tables -> none (water/sanitation studies). No row.
+  B11Q19 [Academic] PubMed 'cholera Chattogram OR Chittagong ... 2022-2024' -> environmental shrimp isolates, Kaptai Lake, Nat Med Sitakunda (already considered B3Q17). No row.
+  B11Q20 [News/WHO] WebSearch WHO Bangladesh 2007-2010 district cholera -> Financial Express 12 Aug 2007 ('60 to 70 per cent' of icddr,b diarrhoea patients had cholera
+        - percentage only). No row.
+Sources found: ~35   Registered: index 313-318
+Rows added   : cholera_data_ai.csv 6 (Index 424-429); sentinel_positivity_ai.csv 0; presence 0
+Revisions    : Index 398 (conflict note, confidence 0.6) - --agent 2
+Successful queries: 2/20 (Q1, Q2)
+Yield        : 10%
+Consecutive sub-5% batches: 0
+Decision     : CONTINUE to batch 12 (the 12-batch maximum).
+Validator    : exit 0 (run below).
+
+=== BATCH 12 | PHASE 3 (final batch: remaining EWARS weekly gaps via Wayback CDX and cdn naming patterns, re-reads of harvested weekly sets, recent Oct-Nov 2026, last academic/humanitarian sweeps) | BGD ===
+Completed: 2026-11-23 ~02:10
+Gap targeted : A (Cox's Bazar weekly gaps: Dec 2022, Jan-Mar 2024, 2023 W15-W42, 2025 W18-W28/W37/W41-W51), recent 2026-10..11, B/E residual checks
+Queries      : 20
+  B12Q1 [Archive/WHO] Wayback CDX '.../ewars/2022/*' -> weeks 50-53 2022 (cache/BGD_agent2/ewars2022_cdx; weeks 52-53 were not in the ReliefWeb set parsed in B3) ->
+        AI rows 430 (W52, 18-24 Dec 2022: 2 culture-confirmed, sCh 2) and 431 (W53, 25-31 Dec: 1 new case; culture count inconsistent, cCh blank, confidence 0.75).
+        Sources 319-320. SUCCESS
+  B12Q2 [WHO] cdn.who.int probes for EWARS 2024 W50-W52, W1, W3 (cache/BGD_agent2/ewars2024_guess) -> all 404. No row.
+  B12Q3 [WHO re-mine] 2024 ReliefWeb EWARS bulletins W1-W16 (cache/BGD_agent2/rw_eh_2024) re-read for statements the B3 parser skipped -> W6 2024: 'In this week, 2
+        suspected cases were reported - In 2024, 3 suspected cholera cases have been identified as of week 6' -> AI rows 432 (W6, 4-10 Feb 2024: 2) and 433 (W1-W6
+        year-to-date: 3; carries the week 3-5 case whose bulletins are not on ReliefWeb). Source 321. SUCCESS
+  B12Q4 [WHO re-check] 2023 ReliefWeb EWARS bulletins (34) re-read week by week against AI rows 235-261 -> every weekly statement already captured. No row.
+  B12Q5 [WHO re-check] 2025 ReliefWeb EWARS bulletins (28) re-read -> weeks 32, 35, 39 and 40 carried suspected counts alongside the culture-confirmed counts already in
+        rows 114-117 (cCh only): sCh added by revision (3, 9, 5, 7 = suspected + confirmed). No new row.
+  B12Q6 [WHO re-check] 2022 ReliefWeb EWARS bulletins (W1-W50 + 2021 W52) re-read -> captured in B3 (rows 188-234); weeks 52-53 2022 absent from that set (now B12Q1). No row.
+  B12Q7 [Academic] PubMed 'cholera Bangladesh outbreak 2025' (31) -> PLoS NTD 2025 ETEC/V. cholerae hospital surveillance (4,540/43,483 pooled, Dhaka - overlaps the
+        annual sidecar series), genomics, serosurveillance, poultry 'fowl cholera' (not human). No row.
+  B12Q8 [Humanitarian] WebSearch MSF Cox's Bazar cholera 2024-2025 -> MSF activity pages (2025 'largest cholera surge since 2017', no counts). No row.
+  B12Q9 [Official] WebSearch DGHS Health Bulletin 2022-2023 A00 district tables -> GTFCC-hosted NCCP 2019-2030 (2025 upload; same document as the registered NCCP, same
+        tables). No row.
+  B12Q10 [Archive] Wayback CDX of the older www.who.int/docs/... Rohingya report path -> nothing beyond files already harvested. No row.
+  B12Q11 [WHO] WHO Bangladesh feature 'Rapid alert, faster response: WHO reviews EWARS in refugee camps' (12 Aug 2025) -> no cholera figures. No row.
+  B12Q12 [Academic] PubMed '(cholera) AND (Rohingya OR displaced Myanmar OR FDMN) AND (2024 OR 2025)' -> 1 hit, already registered. No row.
+  B12Q13 [Academic] WebSearch medRxiv 2025-2026 Bangladesh cholera district preprints -> Sitakunda 2023 preprint (= Nat Med 2024, B3Q17) and older surveillance papers. No row.
+  B12Q14 [WHO] WebSearch 'Epidemiological Highlights Epi Week 2025' -> WHO Bangladesh publication page for week 37 2025 (not on ReliefWeb) -> cdn file by the 2025
+        naming pattern (cache/BGD_agent2/ewars2025_w37): 'Six (6) new suspected cases were reported this week' -> AI row 434 (7-13 September 2025: 6). Week 31 2025
+        bulletin (cdn): no positive count. Source 322. SUCCESS
+  B12Q15 [WHO] cdn.who.int probes for the 2025 EWARS weeks missing on ReliefWeb (W18-W28, W42-W51; cache/BGD_agent2/ewars2025_more) -> all 404 (21 files).
+        The monthly WHO sitreps (May, June, October-December 2025) report no culture-confirmed cases for those months (not recorded). No row.
+  B12Q16 [WHO] cdn.who.int probes for the 2023 EWARS weeks missing on ReliefWeb and in the Wayback CDX (W15, 19, 20, 32, 37-42; cache/BGD_agent2/ewars2023_more) -> all 404.
+        The April (row 405) and September-December 2023 monthly rows (400-403) remain the only cover for those weeks. No row.
+  B12Q17 [Linguistic bn] 'সিলেট সুনামগঞ্জ বন্যা ২০২৪ ডায়রিয়া কলেরা শনাক্ত ...' -> diarrhoea counts only (Sylhet 2,488; Sunamganj 6,632 - AWD, not cholera). No row.
+  B12Q18 [Official] WebSearch IEDCR annual report 2023/2024 outbreak investigations -> not online (only India IDSP / Pakistan NIH bulletins returned). No row.
+  B12Q19 [Humanitarian/recent] py/reliefweb.py BGD 'cholera' 2026-09-15..2026-11-23 -> only the September 2026 WHO Cox's Bazar sitrep (rows 22-23) and global items.
+        Recent gap 2026-10-01..2026-11-22 confirmed as a reporting gap (no October report yet). No row.
+  B12Q20 [WHO] WebSearch who.int 'Weekly Epidemiological Bulletin #Week 44/46/48/50, 2025' -> pages not indexed (2025 pages found: weeks 12, 15, 29-39). No row.
+Sources found: ~30   Registered: index 319-322
+Rows added   : cholera_data_ai.csv 5 (Index 430-434); sentinel_positivity_ai.csv 0; presence 0
+Revisions    : Index 114, 115, 116, 117 (sCh added from the 2025 weekly bulletins) - --agent 2
+Correction   : B9Q15 logged the week-44 2018 presence record as 'already on file'; in fact the first add-presence call wrote it (cholera_presence_ai.csv row 9,
+               source 299) and the second call was the one rejected as a duplicate. Presence rows by Agent 2: 7, 8, 9.
+Successful queries: 3/20 (Q1, Q3, Q14)
+Yield        : 15%
+Consecutive sub-5% batches: 0
+Decision     : STOP - 12-batch maximum reached (240 queries). The 3-consecutive-sub-5% rule was never met (only batch 7 was below 5%).
+Validator    : python py/validate_quality.py BGD -> exit 0, ERROR 0, WARN 19 (14 pilot_count_basis_missing, 4 same_period_conflict, 1 multiyear_aggregate - all
+               pre-existing classes from Agent 1's rows), INFO 83.
+
+=== COUNT-BASIS EVIDENCE (batches 11-12) ===
+source_key: AI:313 | years: 2020 (weeks 51-53) | field: sCh | proposed basis: suspected (cholera RDT-positive, sentinel testing) | coverage: subset (camps + host) | quote: 'Four (4)
+  new Cholera RDT positive cases were reported between weeks 51-53' | URL: https://cdn.who.int/media/docs/default-source/searo/bangladesh/bangladesh---rohingya-crisis---pdf-reports/sitreps/2021/who-cxb-situation-report-37.pdf
+source_key: AI:314 | years: 2023 (Q2) | field: cCh | proposed basis: confirmed (culture) | coverage: subset (camps + host) | quote: 'In Quarter 2, a total of 43 confirmed cases were
+  reported' | URL: .../sitreps/2023/who-coxs-bazar-rohingya-emergency-crisis-situation-report-q2-(april---june)-2023.pdf
+source_key: AI:315-318 | years: 2023 (W45-W52) | field: sCh/cCh | proposed basis: sCh = new cholera cases (RDT-positive suspects; culture suspended from 31 Aug 2023); year total
+  sCh 158 = 77 RDT-positive + 81 culture-confirmed | coverage: subset (camps + host) | quote: 'A total of 158 cases of which 77 RDT- positive AWD/cholera suspected cases and 81
+  culture-confirmed Cholera cases have so far been reported in (Epi week 1-52) 2023' | URL: .../ewars/2023/ewars-w52-2023.pdf
+source_key: AI:319-320 | years: 2022 (W52-W53) | field: sCh/cCh | proposed basis: culture-confirmed counted inside 'RDT-positive AWD cases/cholera suspected cases' | coverage: subset
+  | quote: 'In 2022 total of one hundred sixty-nine (169) RDT-positive AWD cases/ cholera suspected cases including 70 culture- confirmed Cholera cases reported as of Epi Week 52 2022'
+  | URL: .../ewars/2022/ewars-w52-2022.pdf
+source_key: AI:321, AI:322 | years: 2024 (W1-W6), 2025 (W37) | field: sCh | proposed basis: suspected (no culture Jan-Mar 2024) | coverage: subset (camps + host) | quotes: 'In this
+  week, 2 suspected cases were reported'; 'Six (6) new suspected cases were reported this week' | URLs: https://reliefweb.int/attachments/18975e6b-f11b-400e-8a2b-13506175b87a/epidemiological-bulletin-for-week_6_2024.pdf ; .../ewars/2025/ewars-w37-2025.pdf
+note: rows 114-117 (AI:64, 2025 W32/W35/W39/W40) now carry sCh = suspected + confirmed from the weekly bulletins (B12Q5) - same suspects-plus-confirmed convention as the
+  2022-2023 weekly rows; earlier 2025 weekly rows 282-291 are 'new suspected' weeks with no confirmed case, so the convention is consistent.
+
+=== AGENT 2 SUMMARY (BGD pilot) ===
+Batches      : 12 (240 queries); yields 30, 45, 55, 30, 30, 5, 0, 5, 55, 20, 10, 15 (%)
+Stopping     : 12-batch maximum (yield rule; never 3 consecutive batches below 5%).
+AI rows      : ./data/BGD/cholera_data_ai.csv Index 87-434 -> 342 live rows (retracted by Agent 2 to retracted_rows_ai.csv: 406-410, 415).
+Sidecar      : ./data/BGD/sentinel_positivity_ai.csv rows 175-372 (198 rows).
+Presence     : ./data/BGD/cholera_presence_ai.csv rows 7-9 (3 rows).
+Sources      : ./data/BGD/metadata_ai.csv Index 94-322 (229 entries; Agent 1 Index 22, 83, 90, 91 reused).
+Main open sub-national gaps: Cox's Bazar Oct-Nov 2026 (no report yet); Cox's Bazar Sep-Dec 2017 and Jan-Oct 2018 counts; EWARS weeks unavailable anywhere
+  (2023 W15/19/20/32/37-42; 2024 W1/3-5/50-52; 2025 W18-28/41-51); Matlab 1970-1981 annual (restricted papers); Rangpur, Rajshahi, Mymensingh, Khulna (other
+  than Jashore), Sylhet (other than Chhatak 2010-11) and Barishal (other than Pirojpur 2010 and the sentinel sidecar) - no public cholera case counts found.
