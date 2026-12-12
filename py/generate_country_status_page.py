@@ -8,10 +8,14 @@ Writes two things from one shared fragment:
 and, below it in both, a separate "Pilot countries" section (between the
 PILOT-COUNTRIES markers in the dashboard) for countries outside the 40 that
 were processed because they were named (reference/pipeline_countries.json,
-pilot=true; currently Nepal). Both country sets come from py/scope.py:
-mosaic_isos() for the table and every total, pilot_isos() for the pilot
+pilot=true; currently Nepal and Bangladesh). Both country sets come from py/scope.py:
+mosaic_isos() for the table and every total, pilot_order() for the pilot
 section. Nothing iterates over data/* directories, so a pilot's files can
 never enter the 40-country table or its totals.
+
+The pilot section has one tall row per country, in the order the pilots were
+added: its status, then a note (with a warning for a country in
+PILOT_WARNINGS), then its weekly-series figure.
 
 The table answers one question: what has the pipeline done to each country?
 Data-quality questions (how much of a series is a real measurement rather than a
@@ -36,12 +40,14 @@ Usage:
     python py/generate_country_status_page.py
 """
 
+import collections
 import csv
 import json
 import re
 import subprocess
 import sys
 from datetime import datetime, timezone
+from html import escape as html_escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +62,14 @@ MARK_END = "<!-- COUNTRY-STATUS:END -->"
 PILOT_START = "<!-- PILOT-COUNTRIES:START -->"
 PILOT_END = "<!-- PILOT-COUNTRIES:END -->"
 PILOT_REF = ROOT / "reference" / "pilot"
+# Pilot countries whose data must not be used: (warning, reason), shown at the
+# top of the country's note in the pilot section. Remove an entry when the
+# country's data are fit to use.
+PILOT_WARNINGS = {
+    "BGD": ("Do not use these data.",
+            "Bangladesh is shown for demonstration purposes only: its data are almost "
+            "certainly incomplete."),
+}
 
 AGENT_NAMES = {
     1: "Baseline collection",
@@ -165,15 +179,15 @@ FRAGMENT_CSS = """
 </style>
 """
 
-# Bound to .cs-table only, so it cannot interfere with the dashboard's own
-# sortTable(). Values come from each cell's data-sort attribute, so display
+# Bound to the 40-country .cs-table only, so it cannot interfere with the
+# dashboard's own sortTable() or with the pilot table's row groups. Values come from each cell's data-sort attribute, so display
 # formatting (green deltas, agent squares, "n of 7") never affects ordering.
 # Without JS the table still renders in its default order: running, then
 # refreshed, then partially refreshed, then awaiting.
 SCRIPT = """
 <script>
 (function () {
-  document.querySelectorAll('.cs-table thead th').forEach(function (th) {
+  document.querySelectorAll('.cs-table:not(.cs-pilot-table) thead th').forEach(function (th) {
     th.addEventListener('click', function () {
       var head = th.parentNode, tb = th.closest('table').tBodies[0];
       var idx = Array.prototype.indexOf.call(head.children, th);
@@ -384,15 +398,25 @@ def weekly_counts(iso):
             sum(1 for r in c if r.get("disaggregation_method", "observed") == "observed"))
 
 
+def holdout_reasons(iso):
+    """National values the typed builder held out of a pilot's series, by
+    reason, most frequent first: [(reason, count)], from
+    data/{ISO}/builder_holdout.csv (py/build_weekly_timeseries.py)."""
+    rows = read_csv(ROOT / "data" / iso / "builder_holdout.csv")
+    return collections.Counter(r.get("reason", "").strip() or "no reason given"
+                               for r in rows).most_common()
+
+
 def collect_pilots():
-    """Pilot countries that have been processed (data/{ISO}/ exists), from
-    scope.pilot_isos(). Coverage and recency come from reference/pilot/, which
-    analyze_effective_gaps.py writes for pilots instead of the shared files."""
+    """Pilot countries that have been processed (data/{ISO}/ exists), in the
+    order they were added (scope.pilot_order()). Coverage and recency come from
+    reference/pilot/, which analyze_effective_gaps.py writes for pilots instead
+    of the shared files."""
     ctx = run_context()
     rec = {r["iso_code"]: r for r in read_csv(PILOT_REF / "effective_surveillance_recency.csv")}
     cov = {r["iso_code"]: r for r in read_csv(PILOT_REF / "effective_surveillance_gaps_coverage.csv")}
     out = []
-    for iso in scope.pilot_isos():
+    for iso in scope.pilot_order():
         d = ROOT / "data" / iso
         if not d.is_dir():
             continue
@@ -411,6 +435,7 @@ def collect_pilots():
             "presence": count_rows(d / "cholera_presence_ai.csv"),
             "coverage": cov.get(iso, {}),
             "weeks": weekly_counts(iso),
+            "holdout": holdout_reasons(iso),
             "figure": f"../figures/pilot/{iso}/{fig.name}" if fig.exists() else "",
             "report": (d / "search_report.txt").exists(),
         })
@@ -507,15 +532,92 @@ PILOT_CSS = """
 .cs-wrap .cs-pilot-table th { cursor:default; }
 .cs-wrap .cs-pilot-table td { white-space:normal; vertical-align:top; }
 .cs-wrap .cs-pilot-sub { display:block; color:#6b6b6b; font-size:.78rem; }
-.cs-wrap .cs-pilot-fig { margin:1rem 0 0; }
-.cs-wrap .cs-pilot-fig img { max-width:100%; height:auto; border:1px solid #e6e6e6; }
-.cs-wrap .cs-pilot-fig figcaption { color:#6b6b6b; font-size:.83rem; margin-top:.35rem; }
+/* One country per row group: its status, then its note, then its figure. */
+.cs-wrap .cs-pilot-table tbody.cs-pilot-group td { border-bottom:none; }
+.cs-wrap .cs-pilot-table tbody.cs-pilot-group { border-bottom:2px solid #d5d5d5; }
+.cs-wrap .cs-pilot-table tr.cs-pilot-row > td { padding-top:.8rem; }
+.cs-wrap .cs-pilot-table tr.cs-pilot-detail > td { padding:.3rem .5rem 1.3rem; }
+.cs-wrap .cs-pilot-box { padding:.65rem .9rem; border:1px solid #e3e3e3; border-radius:6px;
+    background:#fafafa; color:#333; font-size:.86rem; line-height:1.5; }
+/* The dashboard justifies .academic-section paragraphs (line-height 1.8): not here. */
+.cs-wrap .cs-pilot-box p { margin:0; text-align:left; line-height:1.5; }
+.cs-wrap .cs-pilot-box p + p { margin-top:.45rem; }
+.cs-wrap .cs-pilot-box.cs-pilot-warn { border-color:#e8c46e; border-left:4px solid #b7791f;
+    background:#fff8e7; }
+.cs-wrap .cs-pilot-warn-h { color:#6e4500; }
+.cs-wrap .cs-pilot-fig { margin:.85rem 0 0; }
+.cs-wrap .cs-pilot-fig img { display:block; max-width:100%; height:auto; border:1px solid #e6e6e6; }
+/* Narrower than the table: each country's row stacks into a card with labelled
+   fields, so its note and figure keep the section's width. */
+.cs-wrap.cs-pilot { container-type:inline-size; }
+@container (max-width: 840px) {
+  .cs-wrap .cs-pilot-table, .cs-wrap .cs-pilot-table tbody,
+  .cs-wrap .cs-pilot-table tr, .cs-wrap .cs-pilot-table td { display:block; }
+  .cs-wrap .cs-pilot-table thead { display:none; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row { display:grid; gap:.55rem 1rem; padding-top:.9rem;
+      grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row > td { padding:0; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row > td::before { content:attr(data-label); display:block;
+      font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.03em;
+      color:#6b6b6b; margin-bottom:.1rem; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-detail > td { padding:.75rem 0 1.3rem; }
+}
 </style>
 """
 
 
+def pilot_links(r):
+    """A pilot's files: its report, observations and sources, and each weekly
+    series or totals file that has a row (an empty one is not linked)."""
+    iso, d = r["iso"], ROOT / "data" / r["iso"]
+    links = ([f'<a href="../data/{iso}/search_report.txt">audit report</a>'] if r["report"] else []) + [
+        f'<a href="../data/{iso}/cholera_data_ai.csv">AI observations</a>',
+        f'<a href="../data/{iso}/metadata_ai.csv">sources</a>']
+    for name, label in ((f"cholera_weekly_{iso}.csv", "suspected weekly series"),
+                        (f"cholera_weekly_confirmed_{iso}.csv", "confirmed weekly series"),
+                        (f"cholera_period_totals_{iso}.csv", "period totals")):
+        if count_rows(d / name):
+            links.append(f'<a href="../data/{iso}/{name}">{label}</a>')
+    return " &middot; ".join(links)
+
+
+def pilot_detail(r, pversion):
+    """What goes under a pilot's status row: a note (led by its warning, if it
+    has one), then its weekly-series figure. A series with no week gets no
+    figure, since the builder's would be an empty chart: the note says why."""
+    iso = r["iso"]
+    warn = PILOT_WARNINGS.get(iso)
+    has_weeks = bool(sum(r["weeks"]))
+    if not has_weeks:
+        held = r["holdout"]
+        n_held = sum(n for _, n in held)
+        why = "; ".join(f'{html_escape(reason.replace(" - ", ", "))} ({n:,})' for reason, n in held)
+        note = ('<b>No weekly series yet.</b> Neither the suspected nor the laboratory-confirmed '
+                'series has a week of data, so no figure is shown.')
+        if n_held:
+            note += (f' The builder held out {n_held:,} values recorded at the national level: '
+                     f'{why}. Count types are set in reference/count_basis/{iso}.csv.')
+    elif r["figure"]:
+        note = ('<b>Weekly series.</b> Top panel: suspected cases per ISO week (observed weeks as '
+                'bars; multi-week totals shown as undistributed bands rather than spread across '
+                'weeks). Bottom panel: laboratory-confirmed cases per week. Weeks without data are '
+                'left empty.')
+    else:
+        note = '<b>Weekly series.</b> Its figure has not been drawn yet.'
+    cls = "cs-pilot-box" + (" cs-pilot-warn" if warn else "") + ("" if has_weeks else " cs-pilot-empty")
+    head = (f'<p class="cs-pilot-warn-h"><span aria-hidden="true">&#9888;</span> '
+            f'<b>{html_escape(warn[0])}</b> {html_escape(warn[1])}</p>') if warn else ""
+    box = (f'<div class="{cls}" data-iso="{iso}">{head}<p>{note}</p>'
+           f'<p>{pilot_links(r)}</p></div>')
+    fig = (f'<figure class="cs-pilot-fig"><img src="{r["figure"]}?v={pversion}" loading="lazy" '
+           f'alt="{r["name"]} weekly cholera series, pilot: suspected and laboratory-confirmed '
+           f'panels"></figure>') if has_weeks and r["figure"] else ""
+    return box + fig
+
+
 def pilot_fragment(prows, pversion=None):
-    """The separate "Pilot countries" section.
+    """The separate "Pilot countries" section: one tall row per country (a row
+    group: its status row, then its note and figure), in the order given.
 
     Pilot rows use class cs-pilot-iso, never cs-iso, so py/validate_dashboard.py
     counts the 40 MOSAIC rows and the pilot rows apart. The figure URL carries
@@ -525,10 +627,10 @@ def pilot_fragment(prows, pversion=None):
     if pversion is None:
         pversion = pilot_figure_version()
     codes = ", ".join(f"{r['prefix']}::{r['iso']}" for r in prows)
-    head = "".join(f"<th>{h}</th>" for h in
-                   ("ISO", "Country", "Pipeline state", "Agents run", "Last run",
-                    "Current data", "Coverage", "Weekly series"))
-    body, figs = [], []
+    cols = ("ISO", "Country", "Pipeline state", "Agents run", "Last run",
+            "Current data", "Coverage", "Weekly series")
+    head = "".join(f"<th>{h}</th>" for h in cols)
+    groups = []
     for r in prows:
         c = r["coverage"]
         cov = (f'{float(c.get("percent_coverage") or 0):.1f}% of months '
@@ -545,40 +647,25 @@ def pilot_fragment(prows, pversion=None):
                 + (f' &middot; {r["span"]}' if r["span"] else "")
                 + f'<small class="cs-pilot-sub">{r["presence"]:,} presence-only records '
                   f'(cholera reported, no count); no zero rows</small>')
-        body.append(
-            f'<tr>'
-            f'<td class="cs-pilot-iso" data-sort="{r["iso"]}">{r["iso"]} '
+        groups.append(
+            f'<tbody class="cs-pilot-group" data-iso="{r["iso"]}">\n'
+            f'<tr class="cs-pilot-row">'
+            f'<td class="cs-pilot-iso" data-sort="{r["iso"]}" data-label="{cols[0]}">{r["iso"]} '
             f'<span class="cs-badge-pilot">PILOT</span></td>'
-            f'<td>{r["name"]}<small class="cs-pilot-sub">{r["subregion"]} &middot; '
+            f'<td data-label="{cols[1]}">{r["name"]}<small class="cs-pilot-sub">{r["subregion"]} &middot; '
             f'{r["prefix"]}::{r["iso"]}</small></td>'
-            f'<td><span class="cs-pill {r["cls"]}">{r["state"]}</span>'
+            f'<td data-label="{cols[2]}"><span class="cs-pill {r["cls"]}">{r["state"]}</span>'
             f'<small class="cs-qual {r["qcls"]}">{r["qual"]}</small></td>'
-            f'<td>{agent_dots(r["flags"])}</td>'
-            f'<td class="cs-dt">{r["last_run"] or "&mdash;"}{delta}</td>'
-            f'<td class="cs-desc">{desc}</td>'
-            f'<td class="cs-desc">{cov}</td>'
-            f'<td class="cs-desc">{weeks}</td>'
-            f'</tr>')
-        iso = r["iso"]
-        links = ([f'<a href="../data/{iso}/search_report.txt">audit report</a>'] if r["report"] else []) + [
-            f'<a href="../data/{iso}/cholera_data_ai.csv">AI observations</a>',
-            f'<a href="../data/{iso}/metadata_ai.csv">sources</a>',
-            f'<a href="../data/{iso}/cholera_weekly_{iso}.csv">suspected weekly series</a>',
-            f'<a href="../data/{iso}/cholera_weekly_confirmed_{iso}.csv">confirmed weekly series</a>',
-            f'<a href="../data/{iso}/cholera_period_totals_{iso}.csv">period totals</a>']
-        if r["figure"]:
-            figs.append(
-                f'<figure class="cs-pilot-fig">'
-                f'<img src="{r["figure"]}?v={pversion}" loading="lazy" '
-                f'alt="{r["name"]} weekly cholera series, pilot: suspected and laboratory-confirmed panels">'
-                f'<figcaption><b>{r["name"]} ({iso}), pilot.</b> Top: suspected cases per ISO week '
-                f'(observed weeks as bars; multi-week totals shown as undistributed bands rather than '
-                f'spread across weeks). Bottom: laboratory-confirmed cases per week. Weeks without data '
-                f'are left empty. {" &middot; ".join(links)}</figcaption></figure>')
-        else:
-            figs.append(f'<p class="cs-hint">{" &middot; ".join(links)}</p>')
+            f'<td data-label="{cols[3]}">{agent_dots(r["flags"])}</td>'
+            f'<td class="cs-dt" data-label="{cols[4]}">{r["last_run"] or "&mdash;"}{delta}</td>'
+            f'<td class="cs-desc" data-label="{cols[5]}">{desc}</td>'
+            f'<td class="cs-desc" data-label="{cols[6]}">{cov}</td>'
+            f'<td class="cs-desc" data-label="{cols[7]}">{weeks}</td>'
+            f'</tr>\n'
+            f'<tr class="cs-pilot-detail"><td colspan="{len(cols)}">{pilot_detail(r, pversion)}</td></tr>\n'
+            f'</tbody>')
     table = (f'<table class="cs-table cs-pilot-table">\n<thead><tr>{head}</tr></thead>\n'
-             f'<tbody>\n{chr(10).join(body)}\n</tbody></table>') if body else \
+             f'{chr(10).join(groups)}\n</table>') if groups else \
         '<p class="cs-hint">No pilot country has been processed.</p>'
     where = f" ({codes})" if codes else ""
     return f"""<div class="cs-wrap cs-pilot">
@@ -593,7 +680,6 @@ prefix{where}, not AFR::. The weekly series uses only rows whose count type is d
 has no zero rows, and leaves multi-week totals undistributed. Coverage counts any
 observation, including years held out of the typed series. Not yet suitable for modelling.</div>
 {table}
-{chr(10).join(figs)}
 </div>"""
 
 

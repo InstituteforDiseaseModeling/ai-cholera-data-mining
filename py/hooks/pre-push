@@ -1,0 +1,56 @@
+#!/bin/sh
+# LOCAL-ONLY GUARD. Refuses a push whose new commits add or change a local-only
+# file (py/local_only.py: Kenya's line-list district data, by name or by content
+# identical to a local-only file on disk), even one committed with --no-verify or
+# by a tool that skips the pre-commit hook.
+# Source: py/hooks/pre-push. Install: python3 py/local_only.py --install-hooks
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+input=$(cat)
+if [ -f py/local_only.py ] && command -v python3 >/dev/null 2>&1; then
+  found=$(printf '%s\n' "$input" | python3 py/local_only.py --pre-push)
+  rc=$?
+  if [ $rc -eq 0 ]; then
+    exit 0
+  fi
+  if [ $rc -eq 1 ] && [ -n "$found" ]; then
+    echo "pre-push: refusing to push commits that add local-only files (Kenya line-list data):" >&2
+    echo "$found" | sed 's/^/  /' >&2
+    echo "Remove them from those commits before pushing." >&2
+    exit 1
+  fi
+  echo "pre-push: py/local_only.py could not check the commits being pushed (exit $rc); refusing to push" >&2
+  exit 1
+fi
+
+# Without python3: the name rules only. The pattern is generated
+# (python3 py/local_only.py --ere) and checked by py/tests/test_local_only.py.
+rules='(^|/)reference/subnational/local(/|$)|mosaic[ _-]kenya|data[ _-]kenya[ _-]cholera|(^|[^a-zA-Z0-9])(ken).*(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list)|(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list).*[^a-zA-Z0-9](ken)'
+
+# The files each pushed ref's new commits add or change, with a rename's old
+# name too ("R100<TAB>old<TAB>new"); "(git log failed)" if they cannot be listed.
+pushed_names () {
+  while read -r lref lsha rref rsha; do
+    [ -n "$lsha" ] || continue
+    if [ -z "$(printf '%s' "$lsha" | tr -d 0)" ]; then
+      continue                        # deleting a remote branch sends nothing
+    fi
+    if [ -n "$(printf '%s' "$rsha" | tr -d 0)" ] &&
+       git -c core.quotepath=off log --format= --name-status -M -m --diff-filter=ACMRT "$rsha..$lsha" 2>/dev/null; then
+      continue
+    fi
+    git -c core.quotepath=off log --format= --name-status -M -m --diff-filter=ACMRT "$lsha" --not --remotes \
+      || echo "(git log failed)"
+  done
+}
+
+for tool in grep sed sort tr; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "pre-push: $tool not found; refusing to push" >&2; exit 1; }
+done
+found=$(printf '%s\n' "$input" | pushed_names | tr '\t' '\n' | grep -iE "$rules|^\(git log failed\)$" | sort -u)
+if [ -n "$found" ]; then
+  echo "pre-push: refusing to push local-only files, or the check could not run:" >&2
+  echo "$found" | sed 's/^/  /' >&2
+  exit 1
+fi
+exit 0

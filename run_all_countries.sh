@@ -231,12 +231,18 @@ refresh_dashboard () {   # $1 = "light" | "full" (both now rebuild everything), 
   # figures. Built without update_dashboard.sh --publish: that path runs its own
   # git add/commit/push outside py/publish.py's lock, and with several countries
   # in flight it races the per-country data commits and the heartbeat checkpoints.
-  python3 py/with_lock.py dashboard -- bash update_dashboard.sh \
-    >> "$LOGDIR/_dashboard.log" 2>&1
+  # The rebuild and its publish run in ONE hold of the dashboard lock
+  # (py/rebuild_dashboard.py), so no other rebuild rewrites the files between
+  # this build's validation and its commit. A failed rebuild (or validator
+  # failure) publishes the data but not the dashboard, so the live page keeps
+  # its last good version.
   if [[ $PUBLISH -eq 1 ]]; then
-    python3 py/publish.py dashboard/ figures/dashboard/ data/ reference/ \
-      -m "Auto-update dashboard data - $(date '+%Y-%m-%d %H:%M:%S') (after ${2:-run end})" \
+    python3 py/rebuild_dashboard.py --publish \
+      -m "Auto-update dashboard data - {time} (after ${2:-run end})" \
+      --failed-message "Auto-update data - {time} (after ${2:-run end}; dashboard rebuild failed)" \
       >> "$LOGDIR/_dashboard.log" 2>&1
+  else
+    python3 py/rebuild_dashboard.py >> "$LOGDIR/_dashboard.log" 2>&1
   fi
 }
 
@@ -483,9 +489,12 @@ run_country () {
   # The country's own data. --publish-progress used to push only dashboard/ and
   # the manifest, leaving data/{ISO}/ - the actual product, and the
   # workflow_state.json a retry resumes from - uncommitted on whichever machine
-  # ran it. Commit it the moment the country ends, whatever its status.
+  # ran it. Commit it the moment the country ends, whatever its status - under
+  # the dashboard lock, because a rebuild rewrites data/{ISO}/'s weekly series
+  # and reference/subnational/'s build summaries in place, and a commit taken
+  # mid-rebuild would catch them half written.
   if [[ $PUBLISH -eq 1 ]]; then
-    echo "  .. $iso data: $(python3 py/publish.py "data/$iso/" reference/ \
+    echo "  .. $iso data: $(python3 py/with_lock.py dashboard -- python3 py/publish.py "data/$iso/" reference/ \
       -m "Country data: $iso $([[ "$MODE" == recency* ]] && echo "$MODE $TAG ")$st (+$((ra-rb)) rows, +$((sa-sb)) sources) - $(date '+%Y-%m-%d %H:%M:%S')")"
   fi
 

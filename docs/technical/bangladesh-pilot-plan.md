@@ -1,6 +1,7 @@
 # Development Plan: Bangladesh (BGD) as a Second Pilot Country
 
 **Status:** set-up (work items A–F) complete on branch `feature/bangladesh-pilot`, 2026-11-22; see `## Set-up status`. Revised after two red-team reviews (pipeline engineering, epidemiology; see `## Changes from the first draft`). G (the run) waits for the user's review.
+**Run:** G complete 2026-11-23, committed on the local branch `feature/bangladesh-run` (`fce6ea07`). Its outputs were applied to `main` on 2026-12-12. No week reaches the weekly series: the builder holds out all 400 national values (`data/BGD/builder_holdout.csv`: 236 coverage subset, 149 count type unknown, 14 coverage sample, 1 count type mixed), so Bangladesh's row in the dashboard's pilot section shows a note with these reasons in place of an empty figure, led by a warning not to use the data: they are shown for demonstration only and are almost certainly incomplete (`py/generate_country_status_page.py`, `PILOT_WARNINGS`; checked by `py/validate_dashboard.py`).
 **Builds on:** `docs/technical/nepal-integration-plan.md`. Its Phases 0–3 made the pipeline generic: the pilot overlay `reference/pipeline_countries.json`, `py/scope.py`, region prefixes, the typed builder path, `zero_policy: none`, count-basis tables, `reference/pilot/` gap files, the dashboard's pilot section, and the MOSAIC-pkg guard (MOSAIC-pkg branch `feature/ai-pilot-iso-guard`, unmerged). This plan covers only what Bangladesh needs on top.
 
 ## Set-up status (2026-11-22)

@@ -72,6 +72,13 @@ def pilot_isos():
     return sorted(k for k, v in _overlay()["countries"].items() if v.get("pilot"))
 
 
+def pilot_order():
+    """Pilot countries in the order reference/pipeline_countries.json lists
+    them, which is the order they were added (NPL, then BGD). For displays
+    that show the first pilot first; loops use the sorted pilot_isos()."""
+    return [k for k, v in _overlay()["countries"].items() if v.get("pilot")]
+
+
 def in_scope(iso):
     return iso in mosaic_isos() or iso in pilot_isos()
 

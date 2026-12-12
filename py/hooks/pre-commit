@@ -1,0 +1,37 @@
+#!/bin/sh
+# LOCAL-ONLY GUARD. Kenya's sub-county outputs derive from the MOSAIC-Kenya line
+# list (Kenya MoH / KEMRI record-level data) and must never be committed or pushed
+# from this repository. Refuses any commit that stages a local-only file - by name
+# or, through py/local_only.py, by content identical to a local-only file on disk -
+# including files added with `git add -f`.
+# Source: py/hooks/pre-commit. Install: python3 py/local_only.py --install-hooks
+# (py/validate_dashboard.py fails while local-only files exist and this is stale).
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+
+# The name rules as a grep -iE pattern, for when py/local_only.py cannot run.
+# Generated (python3 py/local_only.py --ere); py/tests/test_local_only.py checks it.
+rules='(^|/)reference/subnational/local(/|$)|mosaic[ _-]kenya|data[ _-]kenya[ _-]cholera|(^|[^a-zA-Z0-9])(ken).*(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list)|(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list).*[^a-zA-Z0-9](ken)'
+
+for tool in grep sed sort tr; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "pre-commit: $tool not found; refusing to commit" >&2; exit 1; }
+done
+# --name-status -M lists a rename's old name too: "R100<TAB>old<TAB>new", one name a line after tr.
+blocked=$(git -c core.quotepath=off diff --cached --name-status -M --diff-filter=ACMRT | tr '\t' '\n' | grep -iE "$rules")
+if [ -f py/local_only.py ] && command -v python3 >/dev/null 2>&1; then
+  more=$(python3 py/local_only.py --staged)
+  rc=$?
+  # 0: none; 1 with a list: found some; anything else: the check did not run
+  if [ $rc -ne 0 ] && { [ $rc -ne 1 ] || [ -z "$more" ]; }; then
+    echo "pre-commit: py/local_only.py could not check the staged files (exit $rc); refusing to commit" >&2
+    exit 1
+  fi
+  blocked=$(printf '%s\n%s\n' "$blocked" "$more" | sed '/^$/d' | sort -u)
+fi
+if [ -n "$blocked" ]; then
+  echo "pre-commit: refusing to commit local-only files (Kenya line-list data):" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <file>" >&2
+  exit 1
+fi
+exit 0

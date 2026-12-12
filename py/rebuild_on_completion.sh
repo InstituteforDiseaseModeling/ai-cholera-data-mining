@@ -6,7 +6,7 @@
 # means restarting every in-flight country; this watcher avoids that.
 #
 # It watches the runner's $LOGDIR/.completed and, when a country is appended,
-# runs the same locked rebuild + publish the runner uses. Counts that are a
+# runs the same locked rebuild + publish the runner uses (py/rebuild_dashboard.py). Counts that are a
 # multiple of the runner's own cadence are skipped (the runner rebuilds those).
 # Exits when the runner exits. New runners default to --dash-every 1 and do not
 # need this.
@@ -35,10 +35,12 @@ while kill -0 "$RUNNER_PID" 2>/dev/null; do
       continue
     fi
     echo "$(date '+%F %T') $iso (#$seen): full rebuild" >> "$LOG"
-    python3 py/with_lock.py dashboard -- bash update_dashboard.sh >> "$LOG" 2>&1
-    python3 py/publish.py dashboard/ figures/dashboard/ data/ reference/ \
-      -m "Auto-update dashboard data - $(date '+%Y-%m-%d %H:%M:%S') (after $iso)" >> "$LOG" 2>&1
-    echo "$(date '+%F %T') $iso (#$seen): rebuild + publish exit $?" >> "$LOG"
+    # Rebuild and publish in one hold of the dashboard lock; a failed rebuild
+    # publishes data/ and reference/ only (py/rebuild_dashboard.py).
+    python3 py/rebuild_dashboard.py --publish \
+      -m "Auto-update dashboard data - {time} (after $iso)" \
+      --failed-message "Auto-update data - {time} (after $iso; dashboard rebuild failed)" >> "$LOG" 2>&1
+    echo "$(date '+%F %T') $iso (#$seen): rebuild exit $? (publish result above)" >> "$LOG"
   done
   sleep 60
 done

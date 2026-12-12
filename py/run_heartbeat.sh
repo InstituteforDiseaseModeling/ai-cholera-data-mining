@@ -53,9 +53,13 @@ while true; do
       # Full rebuild, not update_dashboard_data.py alone: that refreshed only the
       # embedded data and timelines, and figures/dashboard/ was not published,
       # so checkpoints shipped new data beside stale figures.
-      python3 py/with_lock.py dashboard -- bash update_dashboard.sh >> "$LOG" 2>&1
-      python3 py/publish.py data/ reference/ dashboard/ figures/dashboard/ \
-        -m "Run checkpoint: in-progress data + dashboard - $(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG" 2>&1
+      # Rebuild and publish in one hold of the dashboard lock
+      # (py/rebuild_dashboard.py); a failed rebuild publishes the data but not
+      # the dashboard.
+      python3 py/rebuild_dashboard.py --publish \
+        -m "Run checkpoint: in-progress data + dashboard - {time}" \
+        --failed-message "Run checkpoint: in-progress data (dashboard rebuild failed) - {time}" \
+        >> "$LOG" 2>&1
     fi
   else
     python3 py/run_status.py >> "$LOG" 2>&1

@@ -84,6 +84,26 @@
             padding: 0 2rem;
         }
         
+        /* Caution banner: the amber box of the pilot warning (.cs-pilot-warn in
+           py/generate_country_status_page.py), at the width of the abstract. */
+        .caution-banner {
+            max-width: 1400px;
+            margin: 1rem auto 0;
+            padding: 0 2rem;
+        }
+        .caution-banner p {
+            margin: 0;
+            padding: 0.65rem 0.9rem;
+            border: 1px solid #e8c46e;
+            border-left: 4px solid #b7791f;
+            border-radius: 6px;
+            background: #fff8e7;
+            color: #6e4500;
+            font-size: 0.9375rem;
+            line-height: 1.6;
+            text-align: left;
+        }
+
         /* Container */
         .container {
             max-width: 1400px;
@@ -161,7 +181,7 @@
             text-align: center;
             gap: 0.3rem;
             white-space: normal;
-            flex: 1;
+            flex: 1 1 auto;   /* as wide as its label, plus an equal share of the rest */
             min-width: 0;
             line-height: 1.3;
         }
@@ -175,6 +195,14 @@
             background: #0167af;
             color: white;
             border-color: #0167af;
+        }
+
+        /* Between the phone layout and a wide window the seven tabs share one row;
+           without their icons the labels fit. */
+        @media (max-width: 1000px) {
+            .tab-button i {
+                display: none;
+            }
         }
         
         .tab-content {
@@ -234,6 +262,34 @@
         
         .academic-section li {
             margin-bottom: 0.5rem;
+        }
+
+        /* Contents list at the top of the Methods tab; section links in Data Coverage */
+        .academic-section .methods-toc ol {
+            columns: 2 22rem;
+            column-gap: 2.5rem;
+            margin: 0 0 1.75rem 1.5rem;
+            font-size: 0.9375rem;
+            line-height: 1.7;
+        }
+        .academic-section .methods-toc li {
+            margin-bottom: 0.1rem;
+            break-inside: avoid;
+        }
+        .academic-section .methods-toc a,
+        .academic-section .section-jump a {
+            color: #0167af;
+            text-decoration: none;
+        }
+        .academic-section .methods-toc a:hover,
+        .academic-section .section-jump a:hover {
+            text-decoration: underline;
+        }
+        .academic-section .section-jump {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem 1.5rem;
+            margin: 0 0 0.5rem;
         }
         
         /* Method Cards */
@@ -494,14 +550,19 @@
                 font-size: 2rem;
             }
             
+            /* Narrow screens: the tabs wrap onto rows rather than squeezing
+               their labels out of the buttons. */
             .tab-navigation {
                 padding: 1rem;
-                gap: 0.1rem;
+                gap: 0.25rem;
+                flex-wrap: wrap;
             }
-            
+
             .tab-button {
                 font-size: 0.8rem;
-                padding: 0.5rem 0.25rem;
+                padding: 0.5rem 0.6rem;
+                border-bottom: 2px solid #e0e0e0;
+                border-radius: 8px;
             }
             
             .academic-section h2 {
@@ -1116,6 +1177,341 @@
             color: #666;
         }
     </style>
+    <style>
+        /* ── Subnational tab ─────────────────────────────────────────────
+           Province (ADM1) and district (ADM2) series by month. Data:
+           dashboard/subnational/*.json, written by
+           py/export_subnational_dashboard.py. Charts are canvas; colours are
+           defined once, in the SN_COLORS object of the tab's script. */
+        .sn-root [hidden] {
+            display: none !important;
+        }
+        .sn-root .sn-lede {
+            font-size: 0.9375rem;
+            color: #495057;
+            margin-bottom: 1.25rem;
+            max-width: 72rem;
+        }
+        .sn-filterbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6rem 1rem;
+            margin: 0 0 1.25rem;
+        }
+        .sn-filter-label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #495057;
+        }
+        .sn-meta {
+            font-size: 0.85rem;
+            color: #666666;
+        }
+        /* The 1px gaps show the background as dividers, so buttons that wrap
+           in a narrow window stay divided in both directions. */
+        .sn-seg {
+            display: inline-flex;
+            flex-wrap: wrap;
+            gap: 1px;
+            max-width: 100%;
+            border: 1px solid #c9ced4;
+            border-radius: 6px;
+            overflow: hidden;
+            background: #c9ced4;
+        }
+        .sn-seg button {
+            appearance: none;
+            border: 0;
+            background: #ffffff;
+            color: #333333;
+            font: inherit;
+            font-size: 0.85rem;
+            line-height: 1.3;
+            padding: 0.35rem 0.75rem;
+            cursor: pointer;
+            flex: 1 1 auto;
+        }
+        .sn-seg button:hover {
+            background: #f1f5f9;
+        }
+        .sn-seg button[aria-pressed="true"] {
+            background: #0167af;
+            color: #ffffff;
+        }
+        .sn-seg button:disabled,
+        .sn-seg button:disabled:hover {
+            background: #f4f5f7;
+            color: #9aa0a6;
+            cursor: not-allowed;
+        }
+        .sn-root input[type="search"]:disabled,
+        .sn-root select:disabled {
+            background: #f4f5f7;
+            color: #9aa0a6;
+            cursor: not-allowed;
+        }
+        .sn-seg button[aria-pressed="true"]:disabled {
+            background: #c9ced4;
+            color: #ffffff;
+        }
+        .sn-root button:focus-visible,
+        .sn-root select:focus-visible,
+        .sn-root input:focus-visible,
+        .sn-root a:focus-visible,
+        .sn-root canvas:focus-visible,
+        .sn-rows-scroll:focus-visible {
+            outline: 2px solid #0167af;
+            outline-offset: 2px;
+        }
+        .sn-card {
+            border: 1px solid #e3e6ea;
+            border-radius: 8px;
+            padding: 1rem 1.25rem 1.25rem;
+            margin-bottom: 1.75rem;
+            background: #ffffff;
+        }
+        .academic-section .sn-card h3 {
+            font-size: 1.15rem;
+            margin: 0 0 0.35rem;
+            color: #191919;
+        }
+        .academic-section .sn-card p.sn-sub {
+            font-size: 0.85rem;
+            line-height: 1.55;
+            color: #666666;
+            text-align: left;
+            margin: 0 0 0.75rem;
+            max-width: 72rem;
+        }
+        .sn-card-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem 1rem;
+        }
+        .sn-tools,
+        .sn-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem 0.9rem;
+            font-size: 0.85rem;
+            color: #495057;
+            max-width: 100%;
+        }
+        .sn-controls {
+            margin: 0.25rem 0 0.6rem;
+        }
+        .sn-root label.sn-field {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            max-width: 100%;
+        }
+        /* A select is as wide as its longest option; let it shrink in a narrow window. */
+        .sn-root label.sn-field > select {
+            min-width: 0;
+            max-width: 100%;
+        }
+        .sn-root select,
+        .sn-root input[type="search"] {
+            font: inherit;
+            font-size: 0.85rem;
+            padding: 0.3rem 0.45rem;
+            border: 1px solid #c9ced4;
+            border-radius: 5px;
+            background: #ffffff;
+            color: #191919;
+        }
+        .sn-root input[type="search"] {
+            width: 11rem;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .sn-root label.sn-check {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            cursor: pointer;
+        }
+        .sn-link {
+            color: #0167af;
+            font-size: 0.85rem;
+            text-decoration: none;
+        }
+        .sn-link:hover {
+            text-decoration: underline;
+        }
+        .sn-legend {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.3rem 1rem;
+            font-size: 0.8rem;
+            color: #666666;
+            margin: 0.2rem 0 0.5rem;
+        }
+        .sn-legend-title {
+            font-weight: 600;
+            color: #495057;
+        }
+        /* Items wrap as a whole; only an item longer than a line wraps its text. */
+        .sn-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            max-width: 100%;
+        }
+        .sn-legend-item > .sn-sw {
+            flex: none;
+        }
+        .sn-sw {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+        }
+        .sn-sw-empty {
+            box-shadow: inset 0 0 0 1px #c2c2c2;
+        }
+        .sn-sw-outline {
+            box-shadow: inset 0 0 0 1.5px #5f6670;
+        }
+        .sn-sw-line {
+            width: 16px;
+            height: 2px;
+            border-radius: 1px;
+        }
+        /* Deaths not reported: the hatch the canvas draws (nrBg/nrLine in SN_COLORS). */
+        .sn-sw-hatch {
+            background: repeating-linear-gradient(135deg, #f3f1ec 0 2.5px, #bdb8ad 2.5px 3.5px);
+            box-shadow: inset 0 0 0 1px #d6d2c8;
+        }
+        /* File names in the Methods text break where a narrow screen needs it. */
+        #about-methods code {
+            overflow-wrap: anywhere;
+        }
+        /* A deaths share from deaths covering under half the year's cases (thinBg/ratio). */
+        .sn-sw-thin {
+            background: repeating-linear-gradient(135deg, #ffffff 0 2.5px, #666666 2.5px 3.5px);
+            box-shadow: inset 0 0 0 1px #666666;
+        }
+        .sn-status {
+            font-size: 0.85rem;
+            color: #495057;
+            min-height: 1.3rem;
+            margin: 0 0 0.35rem;
+        }
+        .sn-status.sn-error {
+            color: #b02a37;
+        }
+        .sn-plot {
+            position: relative;
+            transition: opacity 0.15s ease;
+        }
+        .sn-plot.sn-loading {
+            opacity: 0.45;
+        }
+        .sn-plot canvas,
+        .sn-ov-wrap canvas {
+            display: block;
+        }
+        .sn-rows-scroll {
+            position: relative;
+            box-sizing: content-box;   /* the script sets the height of the rows inside the borders */
+            overflow-y: auto;
+            overflow-x: hidden;
+            border-top: 1px solid #e7e7e7;
+            border-bottom: 1px solid #e7e7e7;
+        }
+        .sn-rows-scroll.sn-scrollable {
+            overscroll-behavior: contain;
+        }
+        .sn-rows-scroll canvas {
+            position: sticky;
+            top: 0;
+        }
+        .sn-empty {
+            position: absolute;
+            left: 0;
+            right: 0;
+            padding: 1.5rem 1rem;
+            text-align: center;
+            font-size: 0.9rem;
+            color: #495057;
+            background: #ffffff;
+        }
+        .sn-empty button, .sn-status button {
+            margin-left: 0.4rem;
+            font: inherit;
+            font-size: 0.85rem;
+            color: #0167af;
+            background: none;
+            border: 1px solid #c9ced4;
+            border-radius: 5px;
+            padding: 0.2rem 0.55rem;
+            cursor: pointer;
+        }
+        .sn-ov-wrap {
+            position: relative;
+        }
+        .academic-section .sn-card p.sn-foot {
+            font-size: 0.8rem;
+            line-height: 1.55;
+            color: #666666;
+            text-align: left;
+            margin: 0.6rem 0 0;
+        }
+        .sn-foot a {
+            color: #0167af;
+        }
+        .sn-tip {
+            position: fixed;
+            z-index: 1000;
+            pointer-events: none;
+            background: #ffffff;
+            border: 1px solid rgba(11, 11, 11, 0.12);
+            border-radius: 6px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+            padding: 0.45rem 0.6rem;
+            font-size: 0.8rem;
+            line-height: 1.45;
+            color: #191919;
+            max-width: 340px;
+        }
+        .sn-tip-title {
+            color: #666666;
+            margin-bottom: 0.15rem;
+        }
+        .sn-tip-row {
+            white-space: nowrap;
+        }
+        .sn-tip-row strong {
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        .sn-tip-label {
+            color: #666666;
+        }
+        .sn-tip-key {
+            display: inline-block;
+            width: 10px;
+            height: 3px;
+            border-radius: 2px;
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+        .sn-sr {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap;
+        }
+    </style>
 </head>
 <body>
     <div class="header">
@@ -1123,8 +1519,8 @@
             <img src="logo.png" alt="MOSAIC Logo" class="mosaic-logo">
             <div class="header-text">
                 <h1>AI Enhanced Data Mining for Cholera Surveillance Gaps</h1>
-                <p>Version 4.0 - 7-Agent Batch-Based Search Protocol</p>
-                <p style="font-size: 0.9rem; opacity: 0.8;">Data last rebuilt: <span id="last-updated"></span><span id="generated-at" style="display:none;"><!--STAT:generated-->2026-11-30 15:30 PST<!--/STAT--></span></p>
+                <p>Version 5.0 - 7-Agent Batch-Based Search Protocol</p>
+                <p style="font-size: 0.9rem; opacity: 0.8;">Data last rebuilt: <span id="last-updated"></span><span id="generated-at" style="display:none;"><!--STAT:generated-->2026-12-12 14:55 PST<!--/STAT--></span></p>
                 <div class="quick-links" style="justify-content: flex-start;">
                     <a href="https://github.com/InstituteforDiseaseModeling/ai-cholera-data-mining" class="quick-link">
                         <i class="fab fa-github"></i> GitHub Repository
@@ -1163,9 +1559,9 @@
             intervention planning across 40 countries in the WHO African Region.
         </p>
         
-        <p class="abstract-text" style="margin-top: 0.5rem;">
-            <strong>Important Note: While this project is open source, it remains an experimental pilot study and the AI-generated data have not yet been fully validated by human experts. Data posted here may change over time as we refine methods. All data should be independently verified before use.</strong>
-        </p>
+        <div class="caution-banner" role="note">
+            <p><span aria-hidden="true">&#9888;</span> <b>Important note.</b> While this project is open source, it remains an experimental pilot study and the AI-generated data have not yet been fully validated by human experts. Data posted here may change over time as we refine methods. All data should be independently verified before use.</p>
+        </div>
     </div>
 
     <div class="container">
@@ -1179,29 +1575,23 @@
             <button class="tab-button" onclick="showTab('about-methods')">
                 <i class="fas fa-info-circle"></i> Methods
             </button>
-            <button class="tab-button" onclick="showTab('agents')">
-                <i class="fas fa-robot"></i> Agents
-            </button>
             <button class="tab-button active" onclick="showTab('country-status')">
                 <i class="fas fa-globe-africa"></i> Country Status
             </button>
             <button class="tab-button" onclick="showTab('data-coverage')">
-                Data Coverage
-            </button>
-            <button class="tab-button" onclick="showTab('data-heatmaps')">
-                Data Heatmaps
-            </button>
-            <button class="tab-button" onclick="showTab('data-timelines')">
-                Data Timelines
+                <i class="fas fa-calendar-check"></i> Data Coverage
             </button>
             <button class="tab-button" onclick="showTab('source-metadata')">
                 <i class="fas fa-database"></i> Source Metadata
             </button>
             <button class="tab-button" onclick="showTab('cholera-data')">
-                <i class="fas fa-table"></i> Cholera Data
+                <i class="fas fa-table"></i> Cholera Data Observations
             </button>
             <button class="tab-button" onclick="showTab('weekly-timeseries')">
-                <i class="fas fa-chart-bar"></i> Time Series
+                <i class="fas fa-chart-bar"></i> Time Series: National
+            </button>
+            <button class="tab-button" onclick="showTab('subnational-series')">
+                <i class="fas fa-chart-bar"></i> Time Series: Subnational
             </button>
         </div>
 
@@ -1209,8 +1599,19 @@
         <div id="about-methods" class="tab-content">
             <div class="academic-section">
                 <h2>AI-Enhanced Data Mining Methods</h2>
+                <nav class="methods-toc" aria-label="Methods sections">
+                    <ol>
+                        <li><a href="#methods-gap-analysis" onclick="showSection('methods-gap-analysis'); return false;">Gap Analysis and Baseline Integration</a></li>
+                        <li><a href="#methods-agents" onclick="showSection('methods-agents'); return false;">Seven-Agent Orchestration Architecture</a></li>
+                        <li><a href="#methods-search" onclick="showSection('methods-search'); return false;">Search Protocol and Stopping Criteria</a></li>
+                        <li><a href="#methods-validation" onclick="showSection('methods-validation'); return false;">Quality Validation Framework</a></li>
+                        <li><a href="#methods-outputs" onclick="showSection('methods-outputs'); return false;">Output Standardization and Integration</a></li>
+                        <li><a href="#methods-national-series" onclick="showSection('methods-national-series'); return false;">National Weekly Time Series Reconstruction</a></li>
+                        <li><a href="#methods-subnational-series" onclick="showSection('methods-subnational-series'); return false;">Subnational Weekly Time Series Reconstruction</a></li>
+                    </ol>
+                </nav>
                 
-                <h3>1. Gap Analysis and Baseline Integration</h3>
+                <h3 id="methods-gap-analysis">1. Gap Analysis and Baseline Integration</h3>
                 <p>
                     The workflow initiates with systematic integration of two foundational databases: the JHU Cholera Taxonomy Repository (1970-2020+ historical coverage) 
                     and the WHO AWD Dashboard (2023-present recent surveillance). These baselines are analyzed using automated gap detection algorithms that identify 
@@ -1218,127 +1619,12 @@
                     ranging from complete absence (<!--STAT:baseline_zero_cov-->0<!--/STAT--> countries with no baseline coverage at all) to partial surveillance interruptions during conflict periods or health system disruptions.
                 </p>
                 
-                <h3>2. Seven-Agent Orchestration Architecture</h3>
+                <h3 id="methods-agents">2. Seven-Agent Orchestration Architecture</h3>
                 <p>
-                    Our system deploys seven specialized AI agents managed by a master orchestrator powered by Anthropic's Claude Opus. Each agent executes 
-                    specific functions within the data enhancement pipeline:
-                </p>
-                <ul style="font-size: 0.9375rem;">
-                    <li><strong>Agent 1 (Baseline Collector):</strong> Systematically mines <!--STAT:source_count-->406<!--/STAT--> pre-authorized sources in batches of 20 queries</li>
-                    <li><strong>Agent 2 (Geographic Expansion):</strong> Drills down from national to provincial and district-level surveillance data</li>
-                    <li><strong>Agent 3 (Zero-Transmission Validator):</strong> Confirms cholera-free periods essential for accurate model calibration</li>
-                    <li><strong>Agent 4 (Obscure Source Explorer):</strong> Recovers data from archives, gray literature, and broken links using specialized techniques</li>
-                    <li><strong>Agent 5 (Cross-Reference Integrator):</strong> Resolves conflicts between sources and synthesizes partial reports</li>
-                    <li><strong>Agent 6 (Gap Context Investigator):</strong> Distinguishes between surveillance failures and true disease absence</li>
-                    <li><strong>Agent 7 (Quality Auditor):</strong> Performs final validation and generates comprehensive quality reports</li>
-                </ul>
-                
-                <h3>3. Search Protocol and Stopping Criteria</h3>
-                <p>
-                    Agents execute targeted searches using data observation yield-based stopping criteria: continuing until three consecutive batches 
-                    achieve &lt;5% yield or reaching 12 total batches (240 queries maximum per agent). This empirically-validated approach balances 
-                    thoroughness with computational efficiency. Search queries are specifically constructed to target identified temporal gaps, 
-                    with enhanced contextual targeting based on seasonal patterns, outbreak scales, and geographic specificity.
-                </p>
-                
-                <h3>4. Quality Validation Framework</h3>
-                <p>
-                    All discovered data undergo rigorous 4-stage validation:
-                </p>
-                <ul style="font-size: 0.9375rem;">
-                    <li><strong>Stage 1:</strong> Source authentication and institutional verification</li>
-                    <li><strong>Stage 2:</strong> Epidemiological plausibility checks (CFR 0.1-15%, outbreak duration validation)</li>
-                    <li><strong>Stage 3:</strong> Cross-reference confirmation for outbreaks &gt;1000 cases</li>
-                    <li><strong>Stage 4:</strong> Duplication detection and temporal alignment</li>
-                </ul>
-                <p>
-                    Sources are classified into four reliability tiers with confidence weights:
-                </p>
-                
-                <table class="reliability-table" style="font-size: 0.9375rem;">
-                    <thead>
-                        <tr>
-                            <th>Tier</th>
-                            <th>Source Type</th>
-                            <th>Examples</th>
-                            <th>Confidence Weight</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><span class="level-badge level-1">Tier 1</span></td>
-                            <td>Official/Government</td>
-                            <td>WHO, Ministry of Health, Government Statistics</td>
-                            <td>0.9 - 1.0</td>
-                        </tr>
-                        <tr>
-                            <td><span class="level-badge level-2">Tier 2</span></td>
-                            <td>UN/Academic</td>
-                            <td>UNICEF, OCHA, Peer-reviewed journals</td>
-                            <td>0.7 - 0.9</td>
-                        </tr>
-                        <tr>
-                            <td><span class="level-badge level-3">Tier 3</span></td>
-                            <td>News/NGO</td>
-                            <td>ReliefWeb, MSF, Regional news</td>
-                            <td>0.3 - 0.6</td>
-                        </tr>
-                        <tr>
-                            <td><span class="level-badge level-4">Tier 4</span></td>
-                            <td>Local/Unofficial</td>
-                            <td>Local media, Social reports, Preliminary data</td>
-                            <td>0.1 - 0.3</td>
-                        </tr>
-                    </tbody>
-                </table>
-                
-                <h3>5. Output Standardization and Integration</h3>
-                <p>
-                    Enhanced data follows strict formatting standards compatible with existing epidemiological databases. Geographic coding uses 
-                    hierarchical identifiers (AFR::{ISO}::{PROVINCE}::{DISTRICT}), temporal data employs ISO 8601 date formatting, and all 
-                    observations include dual-reference indexing for complete source traceability. Each country's outputs are cholera_data_ai.csv (surveillance observations), metadata_ai.csv (source documentation),
-                    cholera_presence_ai.csv (cholera confirmed present but with no usable count), retracted_rows_ai.csv (rows withdrawn on later
-                    evidence, each with its reason recorded, so a value is never silently dropped), search_log_agent_1&ndash;7.txt (what each agent
-                    searched), workflow_state.json (handoff state between agents), search_report.txt (quality metrics and gap analysis), and
-                    cholera_weekly_{ISO}.csv (the composite weekly series).
+                    Our system deploys seven specialized AI agents managed by a master orchestrator powered by Anthropic's Claude Opus. Each agent executes
+                    a specific function within the data enhancement pipeline, in the order shown below; the role of each is described after the diagram.
                 </p>
 
-                <h3>6. Composite Weekly Time Series Reconstruction</h3>
-                <p>
-                    The composite weekly time series merges three data sources into a single national-level ISO-week (Monday–Sunday) surveillance record spanning 1970 to present.
-                    Sources are applied in priority order: WHO Dashboard (2023–present, always weekly) &gt; JHU Cholera Taxonomy (1970–2020+, mostly weekly) &gt; AI-enhanced discoveries (gap-filling and validated absence periods).
-                    For each ISO week, the highest-priority available source is retained.
-                </p>
-                <p>
-                    Multi-week aggregate rows (monthly, quarterly, annual, or multi-year) are disaggregated to weekly resolution using a country-specific Fourier seasonal template fitted to
-                    case-weighted mean year-normalised fractions from observed weekly data. The harmonic order <em>K</em> is selected per country by BIC
-                    (K = 1–8, capped at ⌊outbreak-years / 3⌋ to prevent overfitting on sparse data). Countries with fewer than three outbreak-years of
-                    weekly observations fall back to a regional pooled template (UN subregion). Aggregate rows are skipped when ≥50% of their date span
-                    is already covered by observed weekly records, since JHU weekly and annual rows originate from different reporting streams.
-                    Year-boundary spillover is prevented by restricting eligible weeks to those whose Monday falls within the row's date range.
-                    Confidence weights scale from 0.9 (monthly disaggregation) to 0.5 (annual or multi-year).
-                </p>
-                <p>
-                    Five observation types are encoded in the output CSV:
-                    <em>observed</em> (a source reported a count for that week, including an explicit zero);
-                    <em>fourier_*</em> (seasonal template applied to a multi-week aggregate &mdash; the CSV records the specific template used, e.g. <code>fourier_country_k2</code>);
-                    <em>documented_zero</em> (a source explicitly documented <em>absence</em> of transmission for the period &mdash; confidence &ge; 0.8);
-                    <em>inferred_zero</em> (an explicit zero count <em>without</em> a source-documented absence &mdash; e.g. annual zero summaries or inferred/regional absence &mdash; confidence capped at 0.6); and
-                    <em>assumed_zero</em> (a historical gap with no source at all, at least 52 weeks before the most recent observation &mdash; confidence 0.5; recent gaps remain as missing data to avoid masking delayed reporting).
-                </p>
-                <p>
-                    Zero observations are confidence-ordered to reflect evidence strength: <em>documented_zero</em> (&ge; 0.8) &gt; <em>inferred_zero</em> (0.6) &gt; <em>assumed_zero</em> (0.5).
-                    A blank case count is treated as <strong>missing information, never as a zero</strong> &mdash; such rows contribute no observation. The series is also clipped to the
-                    current date: no observed, zero, or disaggregated values are emitted for future weeks, guarding against source rows with future or aspirational end dates.
-                </p>
-            </div>
-        </div>
-
-        <!-- Agents Tab -->
-        <div id="agents" class="tab-content">
-            <div class="academic-section">
-                <h2>AI Agent Architecture</h2>
-                
                 <!-- Agent Architecture Diagram -->
                 <div style="margin: 2rem 0 3rem 0;">
                     <!-- Orchestrator Box -->
@@ -1403,8 +1689,8 @@
                         </div>
                     </div>
                 </div>
-                
-                <h3><span class="agent-badge">Agent 0</span> Workflow Orchestrator</h3>
+
+                <h4><span class="agent-badge">Agent 0</span> Workflow Orchestrator</h4>
                 <p>
                     The Workflow Orchestrator serves as the master coordination system for the entire cholera surveillance enhancement pipeline. Powered by Anthropic's Claude Opus, 
                     this autonomous agent manages the sequential deployment of seven specialized sub-agents, monitors their progress in real-time, and ensures comprehensive data collection 
@@ -1414,7 +1700,7 @@
                     the orchestrator's sophisticated state management ensures workflow continuity across extended processing sessions, and runs are executed unattended by <code>run_all_countries.sh</code>, one country at a time, resuming automatically after interruptions; human review is applied to the results rather than to each step.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 1</span> Baseline Collector</h3>
+                <h4><span class="agent-badge">Agent 1</span> Baseline Collector</h4>
                 <p>
                     The Baseline Collector establishes the foundational dataset by executing systematic searches across <!--STAT:source_count-->406<!--/STAT--> pre-authorized institutional sources. This agent prioritizes 
                     high-reliability sources including WHO Disease Outbreak News, Weekly Epidemiological Records, UNICEF humanitarian situation reports, and Médecins Sans Frontières field 
@@ -1424,7 +1710,7 @@
                     12 total batches—ensures thorough coverage while preventing inefficient over-searching. Yields vary widely by country: recent runs added 125 observations for Angola and 93 for Malawi from this agent alone, and far fewer where earlier passes had already exhausted the accessible sources.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 2</span> Geographic Expansion Specialist</h3>
+                <h4><span class="agent-badge">Agent 2</span> Geographic Expansion Specialist</h4>
                 <p>
                     The Geographic Expansion Specialist transforms national-level surveillance data into granular sub-national coverage essential for accurate spatial modeling. This agent 
                     systematically drills down administrative hierarchies, searching for provincial health department reports, district surveillance bulletins, and municipal health system 
@@ -1435,7 +1721,7 @@
                     components of epidemiological models.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 3</span> Zero-Transmission Validator</h3>
+                <h4><span class="agent-badge">Agent 3</span> Zero-Transmission Validator</h4>
                 <p>
                     The Zero-Transmission Validator addresses a critical but often overlooked aspect of disease surveillance: confirming and documenting cholera-free periods. Rather than 
                     treating data absence as missing information, this agent actively searches for evidence that validates periods of zero cholera transmission, which are essential for 
@@ -1445,7 +1731,7 @@
                     enables models to accurately capture the intermittent nature of cholera transmission, improving predictions of outbreak timing and disease re-emergence patterns.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 4</span> Obscure Source Explorer</h3>
+                <h4><span class="agent-badge">Agent 4</span> Obscure Source Explorer</h4>
                 <p>
                     The Obscure Source Explorer ventures beyond conventional databases to recover cholera surveillance data from unconventional, historical, and hard-to-access sources. 
                     This agent specializes in mining gray literature, institutional archives, colonial medical records, missionary health reports, and pre-digital surveillance documentation 
@@ -1456,7 +1742,7 @@
                     extend the temporal range of available data.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 5</span> Cross-Reference Integrator</h3>
+                <h4><span class="agent-badge">Agent 5</span> Cross-Reference Integrator</h4>
                 <p>
                     The Cross-Reference Integrator performs sophisticated source triangulation and data synthesis to maximize information extraction from discovered sources while ensuring 
                     consistency and accuracy. This agent re-examines successful sources for adjacent time periods and geographic areas, follows citation networks to discover derivative 
@@ -1467,7 +1753,7 @@
                     simultaneously improving confidence through multi-source validation.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 6</span> Gap Context Investigator</h3>
+                <h4><span class="agent-badge">Agent 6</span> Gap Context Investigator</h4>
                 <p>
                     The Gap Context Investigator provides critical intelligence about remaining surveillance gaps by investigating why certain periods lack cholera data despite extensive 
                     searching by previous agents. This agent examines the broader context surrounding temporal gaps of six months or longer, analyzing factors such as health system 
@@ -1477,7 +1763,7 @@
                     analyses that explain data gaps, providing essential metadata that informs how models should handle missing periods.
                 </p>
                 
-                <h3><span class="agent-badge">Agent 7</span> Quality Auditor</h3>
+                <h4><span class="agent-badge">Agent 7</span> Quality Auditor</h4>
                 <p>
                     The Quality Auditor serves as the final checkpoint in the data enhancement pipeline, conducting comprehensive validation of the entire enhanced dataset while generating 
                     detailed documentation of the workflow's achievements. This agent performs multi-stage quality control including CSV format validation to prevent dashboard integration 
@@ -1486,6 +1772,164 @@
                     executive summary documenting total sources discovered, data observations added, critical gaps filled, and remaining limitations. By comparing the enhanced dataset 
                     against the original baseline gaps, it provides quantitative assessment of the workflow's effectiveness. The Quality Auditor ensures that all outputs meet rigorous 
                     standards for integration into the MOSAIC epidemiological modeling framework.
+                </p>
+
+                <h3 id="methods-search">3. Search Protocol and Stopping Criteria</h3>
+                <p>
+                    Agents execute targeted searches using data observation yield-based stopping criteria: continuing until three consecutive batches 
+                    achieve &lt;5% yield or reaching 12 total batches (240 queries maximum per agent). This empirically-validated approach balances 
+                    thoroughness with computational efficiency. Search queries are specifically constructed to target identified temporal gaps, 
+                    with enhanced contextual targeting based on seasonal patterns, outbreak scales, and geographic specificity.
+                </p>
+                
+                <h3 id="methods-validation">4. Quality Validation Framework</h3>
+                <p>
+                    All discovered data undergo rigorous 4-stage validation:
+                </p>
+                <ul style="font-size: 0.9375rem;">
+                    <li><strong>Stage 1:</strong> Source authentication and institutional verification</li>
+                    <li><strong>Stage 2:</strong> Epidemiological plausibility checks (CFR 0.1-15%, outbreak duration validation)</li>
+                    <li><strong>Stage 3:</strong> Cross-reference confirmation for outbreaks &gt;1000 cases</li>
+                    <li><strong>Stage 4:</strong> Duplication detection and temporal alignment</li>
+                </ul>
+                <p>
+                    Sources are classified into four reliability tiers with confidence weights:
+                </p>
+                
+                <table class="reliability-table" style="font-size: 0.9375rem;">
+                    <thead>
+                        <tr>
+                            <th>Tier</th>
+                            <th>Source Type</th>
+                            <th>Examples</th>
+                            <th>Confidence Weight</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="level-badge level-1">Tier 1</span></td>
+                            <td>Official/Government</td>
+                            <td>WHO, Ministry of Health, Government Statistics</td>
+                            <td>0.9 - 1.0</td>
+                        </tr>
+                        <tr>
+                            <td><span class="level-badge level-2">Tier 2</span></td>
+                            <td>UN/Academic</td>
+                            <td>UNICEF, OCHA, Peer-reviewed journals</td>
+                            <td>0.7 - 0.9</td>
+                        </tr>
+                        <tr>
+                            <td><span class="level-badge level-3">Tier 3</span></td>
+                            <td>News/NGO</td>
+                            <td>ReliefWeb, MSF, Regional news</td>
+                            <td>0.3 - 0.6</td>
+                        </tr>
+                        <tr>
+                            <td><span class="level-badge level-4">Tier 4</span></td>
+                            <td>Local/Unofficial</td>
+                            <td>Local media, Social reports, Preliminary data</td>
+                            <td>0.1 - 0.3</td>
+                        </tr>
+                    </tbody>
+                </table>
+                
+                <h3 id="methods-outputs">5. Output Standardization and Integration</h3>
+                <p>
+                    Enhanced data follows strict formatting standards compatible with existing epidemiological databases. Geographic coding uses 
+                    hierarchical identifiers (AFR::{ISO}::{PROVINCE}::{DISTRICT}), temporal data employs ISO 8601 date formatting, and all 
+                    observations include dual-reference indexing for complete source traceability. Each country's outputs are cholera_data_ai.csv (surveillance observations), metadata_ai.csv (source documentation),
+                    cholera_presence_ai.csv (cholera confirmed present but with no usable count), retracted_rows_ai.csv (rows withdrawn on later
+                    evidence, each with its reason recorded, so a value is never silently dropped), search_log_agent_1&ndash;7.txt (what each agent
+                    searched), workflow_state.json (handoff state between agents), search_report.txt (quality metrics and gap analysis), and
+                    cholera_weekly_{ISO}.csv (the composite weekly series).
+                </p>
+
+                <h3 id="methods-national-series">6. National Weekly Time Series Reconstruction</h3>
+                <p>
+                    The composite weekly time series merges three data sources into a single national-level ISO-week (Monday–Sunday) surveillance record spanning 1970 to present.
+                    Sources are applied in priority order: WHO Dashboard (2023–present, always weekly) &gt; JHU Cholera Taxonomy (1970–2020+, mostly weekly) &gt; AI-enhanced discoveries (gap-filling and validated absence periods).
+                    For each ISO week, the highest-priority available source is retained.
+                </p>
+                <p>
+                    Multi-week aggregate rows (monthly, quarterly, annual, or multi-year) are disaggregated to weekly resolution using a country-specific Fourier seasonal template fitted to
+                    case-weighted mean year-normalised fractions from observed weekly data. The harmonic order <em>K</em> is selected per country by BIC
+                    (K = 1–8, capped at ⌊outbreak-years / 3⌋ to prevent overfitting on sparse data). Countries with fewer than three outbreak-years of
+                    weekly observations fall back to a regional pooled template (UN subregion). Aggregate rows are skipped when ≥50% of their date span
+                    is already covered by observed weekly records, since JHU weekly and annual rows originate from different reporting streams.
+                    Year-boundary spillover is prevented by restricting eligible weeks to those whose Monday falls within the row's date range.
+                    Confidence weights scale from 0.9 (monthly disaggregation) to 0.5 (annual or multi-year).
+                </p>
+                <p>
+                    Five observation types are encoded in the output CSV:
+                    <em>observed</em> (a source reported a count for that week, including an explicit zero);
+                    <em>fourier_*</em> (seasonal template applied to a multi-week aggregate &mdash; the CSV records the specific template used, e.g. <code>fourier_country_k2</code>);
+                    <em>documented_zero</em> (a source explicitly documented <em>absence</em> of transmission for the period &mdash; confidence &ge; 0.8);
+                    <em>inferred_zero</em> (an explicit zero count <em>without</em> a source-documented absence &mdash; e.g. annual zero summaries or inferred/regional absence &mdash; confidence capped at 0.6); and
+                    <em>assumed_zero</em> (a historical gap with no source at all, at least 52 weeks before the most recent observation &mdash; confidence 0.5; recent gaps remain as missing data to avoid masking delayed reporting).
+                </p>
+                <p>
+                    Zero observations are confidence-ordered to reflect evidence strength: <em>documented_zero</em> (&ge; 0.8) &gt; <em>inferred_zero</em> (0.6) &gt; <em>assumed_zero</em> (0.5).
+                    A blank case count is treated as <strong>missing information, never as a zero</strong> &mdash; such rows contribute no observation. The series is also clipped to the
+                    current date: no observed, zero, or disaggregated values are emitted for future weeks, guarding against source rows with future or aspirational end dates.
+                </p>
+
+                <h3 id="methods-subnational-series">7. Subnational Weekly Time Series Reconstruction</h3>
+                <p>
+                    Province (ADM1) and district (ADM2) weekly series are built from counts <strong>reported at that level or below</strong>: province
+                    series for the 40 MOSAIC framework countries, and district series wherever a country has district-level rows. National totals are never split
+                    across provinces, nor province totals across districts, and the unit series are not rescaled to match the national series: the
+                    comparison is recorded (<code>cholera_adm1_reconciliation_{ISO}.csv</code>, <code>cholera_adm2_reconciliation_{ISO}.csv</code>)
+                    and shown in the
+                    <a href="#subnational-series" onclick="showTab('subnational-series'); return false;" style="color: #0167af;">Time Series: Subnational</a>
+                    tab, but never applied.
+                </p>
+                <p>
+                    Units are the current administrative divisions (for provinces, those in force on 1 January 2026), applied to every year. Place
+                    names in the JHU, WHO and AI observations are resolved to current units through researched alias tables
+                    (<code>reference/subnational/</code>), with dated entries where a unit's territory changed. A former unit is assigned to the current
+                    unit holding most (&gt;50%) of its population. A former unit with no majority successor, a name covering several units, and a
+                    name that cannot be identified are left unassigned rather than guessed, and are listed in
+                    <code>cholera_adm1_unallocated_{ISO}.csv</code> and <code>cholera_adm2_unallocated_{ISO}.csv</code>. Districts are each
+                    country's second administrative level (for example sub-counties, councils, municipalities, departments or cercles); in
+                    DR Congo they are the 519 health zones, the unit in which its surveillance reports.
+                </p>
+                <p>
+                    A unit's evidence comes from rows reported for the unit itself (<em>direct</em>) or, where no direct row covers the period,
+                    from rows for its parts &mdash; the districts of a province, or the sub-areas of a district &mdash; summed per source document
+                    and reporting period (<em>rollup</em>). A rollup is complete when it names at least 80% of the parts listed by the most complete
+                    report for that unit, and at least three parts (two where the parts are former provinces). An incomplete rollup is only a lower bound: it is used where no positive
+                    total reported for the unit itself overlaps it, and a zero counts only from a complete rollup, so one district's zero never
+                    becomes a province zero. A zero reported for a whole area is applied to every unit within it (<em>area</em>), but never in a
+                    week in which that unit reports cases. Zero rows spanning fewer than six days are ignored, and every 6&ndash;7 day row is placed
+                    in the ISO week holding its midpoint.
+                </p>
+                <p>
+                    The weekly series are then assembled by the national engine (section 6), unchanged and with the same source priority
+                    (WHO &gt; JHU &gt; AI): observed weeks first, then documented zeros and multi-week totals, finest span first, each distributing
+                    only what finer evidence leaves, then inferred zeros. Multi-week totals are spread with a BIC-selected Fourier template: the
+                    unit's own where it has at least three outbreak-years of weekly data, otherwise (for a district) its province's, otherwise the
+                    country's national template. The national <em>assumed_zero</em> gap fill is not used: a week with no report for a unit stays
+                    missing. Each week records the span of the row that filled it (<code>source_span_days</code>), so weeks spread from totals
+                    longer than two years can be separated from reported weekly counts.
+                </p>
+                <p>
+                    The Time Series: Subnational tab shows these weekly series as monthly totals, a week belonging to the calendar month that holds
+                    its Thursday. Each unit-month is classed by the evidence behind most of its cases &mdash; reported weekly, spread from a
+                    multi-week total, spread from a total longer than two years, or a reported zero &mdash; and inferred zeros are shown as missing.
+                    The coverage overview compares each year's sum of the units with the national series. The series and the tab are rebuilt and
+                    checked on every dashboard update as observations are added. Kenya's district (sub-county) series is built from data shared
+                    under restrictions; it is kept local and is not published here.
+                </p>
+                <p>
+                    Deaths are carried with their cases through every step: placed in the same weeks, summed in the same rollups (a rollup's
+                    deaths are the sum of those its parts report) and spread with the same weights, never above the cases they are spread with.
+                    A deaths figure larger than its row's cases is read as missing, a blank deaths value stays missing, and a week with no cases
+                    counts as a week with no deaths. The tab's Deaths view draws a month with cases but no deaths figure as <em>not reported</em>
+                    (hatched), not as zero; a month in which only some of the weeks with cases report deaths shows the deaths reported, and its
+                    tooltip gives the cases without a deaths figure. The case fatality ratio shown is deaths divided by the cases in weeks that
+                    report deaths. In the yearly comparison with the national series, a year whose cases have no deaths figure counts as a year
+                    without deaths data rather than a year of zero deaths, and a year in which deaths figures cover under half of the cases is
+                    hatched.
                 </p>
             </div>
         </div>
@@ -1608,7 +2052,7 @@ historical sources; the qualifier beside each state shows how far that has got.
 
 <script>
 (function () {
-  document.querySelectorAll('.cs-table thead th').forEach(function (th) {
+  document.querySelectorAll('.cs-table:not(.cs-pilot-table) thead th').forEach(function (th) {
     th.addEventListener('click', function () {
       var head = th.parentNode, tb = th.closest('table').tBodies[0];
       var idx = Array.prototype.indexOf.call(head.children, th);
@@ -1651,9 +2095,36 @@ historical sources; the qualifier beside each state shows how far that has got.
 .cs-wrap .cs-pilot-table th { cursor:default; }
 .cs-wrap .cs-pilot-table td { white-space:normal; vertical-align:top; }
 .cs-wrap .cs-pilot-sub { display:block; color:#6b6b6b; font-size:.78rem; }
-.cs-wrap .cs-pilot-fig { margin:1rem 0 0; }
-.cs-wrap .cs-pilot-fig img { max-width:100%; height:auto; border:1px solid #e6e6e6; }
-.cs-wrap .cs-pilot-fig figcaption { color:#6b6b6b; font-size:.83rem; margin-top:.35rem; }
+/* One country per row group: its status, then its note, then its figure. */
+.cs-wrap .cs-pilot-table tbody.cs-pilot-group td { border-bottom:none; }
+.cs-wrap .cs-pilot-table tbody.cs-pilot-group { border-bottom:2px solid #d5d5d5; }
+.cs-wrap .cs-pilot-table tr.cs-pilot-row > td { padding-top:.8rem; }
+.cs-wrap .cs-pilot-table tr.cs-pilot-detail > td { padding:.3rem .5rem 1.3rem; }
+.cs-wrap .cs-pilot-box { padding:.65rem .9rem; border:1px solid #e3e3e3; border-radius:6px;
+    background:#fafafa; color:#333; font-size:.86rem; line-height:1.5; }
+/* The dashboard justifies .academic-section paragraphs (line-height 1.8): not here. */
+.cs-wrap .cs-pilot-box p { margin:0; text-align:left; line-height:1.5; }
+.cs-wrap .cs-pilot-box p + p { margin-top:.45rem; }
+.cs-wrap .cs-pilot-box.cs-pilot-warn { border-color:#e8c46e; border-left:4px solid #b7791f;
+    background:#fff8e7; }
+.cs-wrap .cs-pilot-warn-h { color:#6e4500; }
+.cs-wrap .cs-pilot-fig { margin:.85rem 0 0; }
+.cs-wrap .cs-pilot-fig img { display:block; max-width:100%; height:auto; border:1px solid #e6e6e6; }
+/* Narrower than the table: each country's row stacks into a card with labelled
+   fields, so its note and figure keep the section's width. */
+.cs-wrap.cs-pilot { container-type:inline-size; }
+@container (max-width: 840px) {
+  .cs-wrap .cs-pilot-table, .cs-wrap .cs-pilot-table tbody,
+  .cs-wrap .cs-pilot-table tr, .cs-wrap .cs-pilot-table td { display:block; }
+  .cs-wrap .cs-pilot-table thead { display:none; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row { display:grid; gap:.55rem 1rem; padding-top:.9rem;
+      grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row > td { padding:0; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-row > td::before { content:attr(data-label); display:block;
+      font-size:.7rem; font-weight:600; text-transform:uppercase; letter-spacing:.03em;
+      color:#6b6b6b; margin-bottom:.1rem; }
+  .cs-wrap .cs-pilot-table tr.cs-pilot-detail > td { padding:.75rem 0 1.3rem; }
+}
 </style>
 
 <h3 class="cs-pilot-h">Pilot countries <span class="cs-badge-pilot">PILOT</span></h3>
@@ -1661,40 +2132,56 @@ historical sources; the qualifier beside each state shows how far that has got.
 are processed only when named explicitly, to test whether the pipeline generalises beyond
 Africa. They are excluded from every 40-country table, figure, total and coverage statistic
 on this dashboard, and MOSAIC-pkg does not read them. Locations use the country's WHO region
-prefix (SEAR::BGD, SEAR::NPL), not AFR::. The weekly series uses only rows whose count type is documented
+prefix (SEAR::NPL, SEAR::BGD), not AFR::. The weekly series uses only rows whose count type is documented
 (reference/count_basis/), keeps suspected and laboratory-confirmed cases in separate series,
 has no zero rows, and leaves multi-week totals undistributed. Coverage counts any
 observation, including years held out of the typed series. Not yet suitable for modelling.</div>
 <table class="cs-table cs-pilot-table">
 <thead><tr><th>ISO</th><th>Country</th><th>Pipeline state</th><th>Agents run</th><th>Last run</th><th>Current data</th><th>Coverage</th><th>Weekly series</th></tr></thead>
-<tbody>
-<tr><td class="cs-pilot-iso" data-sort="BGD">BGD <span class="cs-badge-pilot">PILOT</span></td><td>Bangladesh<small class="cs-pilot-sub">South Asia &middot; SEAR::BGD</small></td><td><span class="cs-pill wait">Not yet processed</span><small class="cs-qual wait">awaiting refresh</small></td><td><span class="cs-dots"><i class="never" title="Agent 1: Baseline collection &mdash; has never run">1</i><i class="never" title="Agent 2: Geographic expansion &mdash; has never run">2</i><i class="never" title="Agent 3: Zero-transmission validation &mdash; has never run">3</i><i class="never" title="Agent 4: Obscure sources &mdash; has never run">4</i><i class="never" title="Agent 5: Cross-reference integration &mdash; has never run">5</i><i class="never" title="Agent 6: Gap context &mdash; has never run">6</i><i class="never" title="Agent 7: Quality audit &mdash; has never run">7</i></span></td><td class="cs-dt">&mdash;</td><td class="cs-desc">0 observations &middot; 0 sources<small class="cs-pilot-sub">0 presence-only records (cholera reported, no count); no zero rows</small></td><td class="cs-desc">&mdash;</td><td class="cs-desc">suspected: 0 observed + 0 undistributed wks<small class="cs-pilot-sub">confirmed: 0 observed wks</small></td></tr>
-<tr><td class="cs-pilot-iso" data-sort="NPL">NPL <span class="cs-badge-pilot">PILOT</span></td><td>Nepal<small class="cs-pilot-sub">South Asia &middot; SEAR::NPL</small></td><td><span class="cs-pill ok">Complete</span><small class="cs-qual ok">refreshed this cycle</small></td><td><span class="cs-dots"><i class="now" title="Agent 1: Baseline collection &mdash; ran in the current refresh">1</i><i class="now" title="Agent 2: Geographic expansion &mdash; ran in the current refresh">2</i><i class="now" title="Agent 3: Zero-transmission validation &mdash; ran in the current refresh">3</i><i class="now" title="Agent 4: Obscure sources &mdash; ran in the current refresh">4</i><i class="now" title="Agent 5: Cross-reference integration &mdash; ran in the current refresh">5</i><i class="now" title="Agent 6: Gap context &mdash; ran in the current refresh">6</i><i class="now" title="Agent 7: Quality audit &mdash; ran in the current refresh">7</i></span></td><td class="cs-dt">2026-11-22 11:24 <small class="cs-delta" title="observations added by that run">+387</small></td><td class="cs-desc">387 observations &middot; 290 sources &middot; 1959–2026<small class="cs-pilot-sub">14 presence-only records (cholera reported, no count); no zero rows</small></td><td class="cs-desc">87.0% of months (594/683)<small class="cs-pilot-sub">2 gap period(s); 105 months from the AI layer alone</small></td><td class="cs-desc">suspected: 75 observed + 1,244 undistributed wks<small class="cs-pilot-sub">confirmed: 72 observed wks</small></td></tr>
-</tbody></table>
-<p class="cs-hint"><a href="../data/BGD/cholera_data_ai.csv">AI observations</a> &middot; <a href="../data/BGD/metadata_ai.csv">sources</a> &middot; <a href="../data/BGD/cholera_weekly_BGD.csv">suspected weekly series</a> &middot; <a href="../data/BGD/cholera_weekly_confirmed_BGD.csv">confirmed weekly series</a> &middot; <a href="../data/BGD/cholera_period_totals_BGD.csv">period totals</a></p>
-<figure class="cs-pilot-fig"><img src="../figures/pilot/NPL/cholera_timeseries_NPL.png?v=8ef3a72bb16f" loading="lazy" alt="Nepal weekly cholera series, pilot: suspected and laboratory-confirmed panels"><figcaption><b>Nepal (NPL), pilot.</b> Top: suspected cases per ISO week (observed weeks as bars; multi-week totals shown as undistributed bands rather than spread across weeks). Bottom: laboratory-confirmed cases per week. Weeks without data are left empty. <a href="../data/NPL/search_report.txt">audit report</a> &middot; <a href="../data/NPL/cholera_data_ai.csv">AI observations</a> &middot; <a href="../data/NPL/metadata_ai.csv">sources</a> &middot; <a href="../data/NPL/cholera_weekly_NPL.csv">suspected weekly series</a> &middot; <a href="../data/NPL/cholera_weekly_confirmed_NPL.csv">confirmed weekly series</a> &middot; <a href="../data/NPL/cholera_period_totals_NPL.csv">period totals</a></figcaption></figure>
+<tbody class="cs-pilot-group" data-iso="NPL">
+<tr class="cs-pilot-row"><td class="cs-pilot-iso" data-sort="NPL" data-label="ISO">NPL <span class="cs-badge-pilot">PILOT</span></td><td data-label="Country">Nepal<small class="cs-pilot-sub">South Asia &middot; SEAR::NPL</small></td><td data-label="Pipeline state"><span class="cs-pill ok">Complete</span><small class="cs-qual ok">refreshed this cycle</small></td><td data-label="Agents run"><span class="cs-dots"><i class="now" title="Agent 1: Baseline collection &mdash; ran in the current refresh">1</i><i class="now" title="Agent 2: Geographic expansion &mdash; ran in the current refresh">2</i><i class="now" title="Agent 3: Zero-transmission validation &mdash; ran in the current refresh">3</i><i class="now" title="Agent 4: Obscure sources &mdash; ran in the current refresh">4</i><i class="now" title="Agent 5: Cross-reference integration &mdash; ran in the current refresh">5</i><i class="now" title="Agent 6: Gap context &mdash; ran in the current refresh">6</i><i class="now" title="Agent 7: Quality audit &mdash; ran in the current refresh">7</i></span></td><td class="cs-dt" data-label="Last run">2026-11-22 11:24 <small class="cs-delta" title="observations added by that run">+387</small></td><td class="cs-desc" data-label="Current data">387 observations &middot; 290 sources &middot; 1959–2026<small class="cs-pilot-sub">14 presence-only records (cholera reported, no count); no zero rows</small></td><td class="cs-desc" data-label="Coverage">87.0% of months (594/683)<small class="cs-pilot-sub">2 gap period(s); 105 months from the AI layer alone</small></td><td class="cs-desc" data-label="Weekly series">suspected: 75 observed + 1,244 undistributed wks<small class="cs-pilot-sub">confirmed: 72 observed wks</small></td></tr>
+<tr class="cs-pilot-detail"><td colspan="8"><div class="cs-pilot-box" data-iso="NPL"><p><b>Weekly series.</b> Top panel: suspected cases per ISO week (observed weeks as bars; multi-week totals shown as undistributed bands rather than spread across weeks). Bottom panel: laboratory-confirmed cases per week. Weeks without data are left empty.</p><p><a href="../data/NPL/search_report.txt">audit report</a> &middot; <a href="../data/NPL/cholera_data_ai.csv">AI observations</a> &middot; <a href="../data/NPL/metadata_ai.csv">sources</a> &middot; <a href="../data/NPL/cholera_weekly_NPL.csv">suspected weekly series</a> &middot; <a href="../data/NPL/cholera_weekly_confirmed_NPL.csv">confirmed weekly series</a> &middot; <a href="../data/NPL/cholera_period_totals_NPL.csv">period totals</a></p></div><figure class="cs-pilot-fig"><img src="../figures/pilot/NPL/cholera_timeseries_NPL.png?v=f9c294ae7190" loading="lazy" alt="Nepal weekly cholera series, pilot: suspected and laboratory-confirmed panels"></figure></td></tr>
+</tbody>
+<tbody class="cs-pilot-group" data-iso="BGD">
+<tr class="cs-pilot-row"><td class="cs-pilot-iso" data-sort="BGD" data-label="ISO">BGD <span class="cs-badge-pilot">PILOT</span></td><td data-label="Country">Bangladesh<small class="cs-pilot-sub">South Asia &middot; SEAR::BGD</small></td><td data-label="Pipeline state"><span class="cs-pill ok">Complete</span><small class="cs-qual ok">refreshed this cycle</small></td><td data-label="Agents run"><span class="cs-dots"><i class="now" title="Agent 1: Baseline collection &mdash; ran in the current refresh">1</i><i class="now" title="Agent 2: Geographic expansion &mdash; ran in the current refresh">2</i><i class="now" title="Agent 3: Zero-transmission validation &mdash; ran in the current refresh">3</i><i class="now" title="Agent 4: Obscure sources &mdash; ran in the current refresh">4</i><i class="now" title="Agent 5: Cross-reference integration &mdash; ran in the current refresh">5</i><i class="now" title="Agent 6: Gap context &mdash; ran in the current refresh">6</i><i class="now" title="Agent 7: Quality audit &mdash; ran in the current refresh">7</i></span></td><td class="cs-dt" data-label="Last run">2026-11-23 14:26 <small class="cs-delta" title="observations added by that run">+1,083</small></td><td class="cs-desc" data-label="Current data">1,083 observations &middot; 509 sources &middot; 1966–2026<small class="cs-pilot-sub">18 presence-only records (cholera reported, no count); no zero rows</small></td><td class="cs-desc" data-label="Coverage">98.0% of months (669/683)<small class="cs-pilot-sub">2 gap period(s); 33 months from the AI layer alone</small></td><td class="cs-desc" data-label="Weekly series">suspected: 0 observed + 0 undistributed wks<small class="cs-pilot-sub">confirmed: 0 observed wks</small></td></tr>
+<tr class="cs-pilot-detail"><td colspan="8"><div class="cs-pilot-box cs-pilot-warn cs-pilot-empty" data-iso="BGD"><p class="cs-pilot-warn-h"><span aria-hidden="true">&#9888;</span> <b>Do not use these data.</b> Bangladesh is shown for demonstration purposes only: its data are almost certainly incomplete.</p><p><b>No weekly series yet.</b> Neither the suspected nor the laboratory-confirmed series has a week of data, so no figure is shown. The builder held out 400 values recorded at the national level: coverage subset, not a national count (236); count type unknown, not suspected cholera (149); coverage sample, not a national count (14); count type mixed, not suspected cholera (1). Count types are set in reference/count_basis/BGD.csv.</p><p><a href="../data/BGD/search_report.txt">audit report</a> &middot; <a href="../data/BGD/cholera_data_ai.csv">AI observations</a> &middot; <a href="../data/BGD/metadata_ai.csv">sources</a></p></div></td></tr>
+</tbody>
+</table>
 </div>
 <!-- PILOT-COUNTRIES:END -->
             </div>
         </div>
 
-        <!-- Data Coverage Tab -->
+        <!-- Data Coverage Tab: coverage by source, the coverage heatmaps and the
+             per-country coverage timelines (three separate tabs until 2026-12-12) -->
         <div id="data-coverage" class="tab-content">
             <div class="academic-section">
-                <h2>Cholera Data Coverage Analysis</h2>
-                <p style="font-size: 0.9375rem; margin-bottom: 2rem;">
-                    Comprehensive analysis of cholera surveillance data coverage across all 40 MOSAIC framework countries, 
-                    showing the percentage of months with observations from 1970 to present by data source (JHU, WHO, AI).
+                <h2>Cholera Data Coverage</h2>
+                <p style="font-size: 0.9375rem;">
+                    How much of the period from 1970 to the present is covered by cholera observations in the 40 MOSAIC framework countries,
+                    by data source (JHU, WHO, AI): as a share of months for each country, by country and year, and country by country at national
+                    and subnational level. How much of each country's national case count its province and district series capture is shown in
+                    <a href="#subnational-series" onclick="showTab('subnational-series'); return false;" style="color: #0167af;">Time Series: Subnational</a>.
                 </p>
-                
+                <p class="section-jump">
+                    <a href="#coverage-by-source" onclick="showSection('coverage-by-source'); return false;">Coverage by Source</a>
+                    <a href="#coverage-heatmaps" onclick="showSection('coverage-heatmaps'); return false;">Coverage Heatmaps</a>
+                    <a href="#coverage-timelines" onclick="showSection('coverage-timelines'); return false;">Coverage Timelines by Country</a>
+                </p>
+
+                <h3 id="coverage-by-source">Coverage by Source</h3>
+                <p style="font-size: 0.9375rem; margin-bottom: 2rem;">
+                    The percentage of months from 1970 to the present with observations, for each country and data source.
+                </p>
+
                 <div style="text-align: center; margin-bottom: 2rem;">
-                    <img src="../figures/dashboard/plots/cholera_coverage_barplot.png?v=e105897f565d" 
+                    <img src="../figures/dashboard/plots/cholera_coverage_barplot.png?v=ace7f67a45c5" 
                          alt="Cholera Data Coverage by Source"
                          style="max-width: 100%; height: auto;">
                 </div>
                 
                 <div class="coverage-stats" style="background: white; padding: 1.5rem;">
-                    <h3 style="margin-bottom: 1rem;">Coverage Summary Statistics</h3>
+                    <h4 style="margin: 0 0 1rem;">Coverage Summary Statistics</h4>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
                         <div class="stat-card" style="padding: 1rem; background: #f8f9fa; border-radius: 6px;">
                             <div style="font-size: 0.875rem; color: #6c757d;">Average Total Coverage</div>
@@ -1739,23 +2226,18 @@ observation, including years held out of the typed series. Not yet suitable for 
                         </p>
                     </div>
                 </div>
-            </div>
-        </div>
 
-        <div id="data-heatmaps" class="tab-content">
-            <div class="academic-section">
-                <h2>Cholera Surveillance Data Coverage Heatmaps</h2>
+                <h3 id="coverage-heatmaps">Coverage Heatmaps</h3>
                 <p style="font-size: 0.9375rem; margin-bottom: 2rem;">
-                    Visual representation of cholera surveillance data coverage by country, year, and data source. 
-                    Heatmaps show temporal patterns and gaps in surveillance data across all 40 MOSAIC framework countries.
+                    Coverage by country and year, colored by data source, at national level and at subnational level.
                 </p>
-                
-                <h3>National Level Coverage</h3>
+
+                <h4>National Level Coverage</h4>
                 <p style="font-size: 0.9375rem; margin-bottom: 1rem;">
                     Country-level surveillance data showing national cholera reporting patterns from 1970 to present.
                 </p>
                 <div style="text-align: center; margin-bottom: 3rem;">
-                    <img src="../figures/dashboard/heatmaps/cholera_coverage_heatmap_national.png?v=e105897f565d" 
+                    <img src="../figures/dashboard/heatmaps/cholera_coverage_heatmap_national.png?v=ace7f67a45c5" 
                          alt="National Level Cholera Coverage Heatmap" 
                          style="width: 100%; max-width: 1200px; height: auto; border-radius: 8px;">
                     <p style="font-size: 0.85rem; color: #666; margin-top: 1rem; font-style: italic;">
@@ -1764,12 +2246,12 @@ observation, including years held out of the typed series. Not yet suitable for 
                     </p>
                 </div>
                 
-                <h3>Sub-national Level Coverage</h3>
+                <h4>Sub-national Level Coverage</h4>
                 <p style="font-size: 0.9375rem; margin-bottom: 1rem;">
                     Provincial and district-level surveillance data showing granular geographic coverage patterns.
                 </p>
                 <div style="text-align: center; margin-bottom: 3rem;">
-                    <img src="../figures/dashboard/heatmaps/cholera_coverage_heatmap_subnational.png?v=e105897f565d" 
+                    <img src="../figures/dashboard/heatmaps/cholera_coverage_heatmap_subnational.png?v=ace7f67a45c5" 
                          alt="Sub-national Level Cholera Coverage Heatmap" 
                          style="width: 100%; max-width: 1200px; height: auto; border-radius: 8px;">
                     <p style="font-size: 0.85rem; color: #666; margin-top: 1rem; font-style: italic;">
@@ -1778,7 +2260,7 @@ observation, including years held out of the typed series. Not yet suitable for 
                     </p>
                 </div>
                 
-                <h3>Color Legend</h3>
+                <h4>Color Legend</h4>
                 <div style="background: #f8f9fa; padding: 1.5rem; border-radius: 8px; margin-top: 1rem;">
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
                         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -1803,14 +2285,11 @@ observation, including years held out of the typed series. Not yet suitable for 
                         </div>
                     </div>
                 </div>
-            </div>
-        </div>
 
-        <div id="data-timelines" class="tab-content">
-            <div class="academic-section">
-                <h2>Data Timeline Coverage Explorer</h2>
-                <p>Visualize temporal coverage patterns showing both national and sub-national cholera surveillance data over time. Each timeline displays dual tracks with national-level data (top) and provincial/district-level data (bottom), color-coded by source: JHU (blue), WHO (red), and AI-enhanced discoveries (green).</p>
-                
+                <h3 id="coverage-timelines">Coverage Timelines by Country</h3>
+                <p>Each timeline has two tracks: national data (top) and provincial or district data (bottom), colored by source:
+                JHU (blue), WHO (red) and AI-collected data (green).</p>
+
                 <div class="metadata-controls" style="margin: 1.5rem 0; display: flex; gap: 1rem; align-items: center;">
                     <select id="country-filter" class="form-select" style="padding: 0.5rem; border-radius: 4px; border: 1px solid #dee2e6;">
                         <option value="all">All Countries</option>
@@ -1827,17 +2306,18 @@ observation, including years held out of the typed series. Not yet suitable for 
         </div>
 
         <!-- ═══════════════════════════════════════════════════════════════ -->
-        <!-- Weekly Time Series Tab                                         -->
+        <!-- Time Series: National tab (the weekly national series)         -->
         <!-- ═══════════════════════════════════════════════════════════════ -->
         <div id="weekly-timeseries" class="tab-content">
             <div class="academic-section">
-                <h2>Composite Weekly Cholera Time Series</h2>
+                <h2>National Cholera Time Series</h2>
 
                 <p style="font-size: 0.9375rem; margin-bottom: 1.25rem; color: #495057;">
                     National-level weekly surveillance composited from JHU, WHO, and AI-enhanced sources (1970–present).
                     Upper panel: suspected cases per week. Lower panel: reported deaths per week.
                     Non-weekly aggregate rows are disaggregated using a country-specific Fourier seasonal template.
-                    See the <a href="#" onclick="showTab('about-methods'); return false;" style="color: #0167af;">Methods</a> tab for full reconstruction details.
+                    See <a href="#methods-national-series" onclick="showSection('methods-national-series'); return false;" style="color: #0167af;">Methods, section 6</a> for how the series is reconstructed;
+                    province and district series are in <a href="#subnational-series" onclick="showTab('subnational-series'); return false;" style="color: #0167af;">Time Series: Subnational</a>.
                 </p>
 
                 <!-- Color legend -->
@@ -1874,6 +2354,124 @@ observation, including years held out of the typed series. Not yet suitable for 
 
                 <!-- Plot grid -->
                 <div id="wts-grid" class="timeline-grid"></div>
+            </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <!-- Time Series: Subnational tab: province (ADM1) and                -->
+        <!-- district (ADM2) series                                           -->
+        <!-- Data: dashboard/subnational/*.json, written by                    -->
+        <!-- py/export_subnational_dashboard.py on every update_dashboard.sh   -->
+        <!-- ═══════════════════════════════════════════════════════════════ -->
+        <div id="subnational-series" class="tab-content">
+            <div class="academic-section sn-root">
+                <h2>Subnational Cholera Time Series</h2>
+                <p class="sn-lede">
+                    Province (ADM1) and district (ADM2) weekly series, built only from counts reported at
+                    province level or below and shown here as monthly totals. The overview compares each
+                    year&rsquo;s sum of units with the national series. The country view puts the national
+                    series above its provinces or districts on one time axis, for cases or for deaths: as a
+                    heatmap of the counts, as a heatmap of the evidence behind each month, or as one small
+                    time series per unit. Reported totals covering several weeks are spread over those weeks
+                    with a seasonal template, as in the national series; the evidence view shows which months
+                    rest on weekly reports. Deaths are less often reported than cases: a month with cases but
+                    no deaths figure is hatched, not drawn as zero. See
+                    <a class="sn-link" href="#methods-subnational-series" onclick="showSection('methods-subnational-series'); return false;">Methods, section 7</a>
+                    for how the series are built.
+                </p>
+
+                <div class="sn-filterbar">
+                    <span class="sn-filter-label" id="sn-level-label">Level</span>
+                    <div class="sn-seg" id="sn-level" role="group" aria-labelledby="sn-level-label">
+                        <button type="button" data-level="adm1" aria-pressed="true">Province (ADM1)</button>
+                        <button type="button" data-level="adm2" aria-pressed="false">District (ADM2)</button>
+                    </div>
+                    <span class="sn-meta" id="sn-meta"></span>
+                </div>
+
+                <section class="sn-card" aria-labelledby="sn-ov-title">
+                    <div class="sn-card-head">
+                        <h3 id="sn-ov-title">Coverage: unit sums against the national series</h3>
+                        <div class="sn-tools">
+                            <label class="sn-field">Sort
+                                <select id="sn-ov-sort">
+                                    <option value="name">Country A&ndash;Z</option>
+                                    <option value="cases">Most cases at this level</option>
+                                    <option value="first">Earliest unit data</option>
+                                    <option value="complete">Most years near national</option>
+                                </select>
+                            </label>
+                            <a href="#" class="sn-link" id="sn-ov-csv">Download table (CSV)</a>
+                        </div>
+                    </div>
+                    <p class="sn-sub" id="sn-ov-sub">
+                        Each cell is one country-year: the sum of its units&rsquo; cases as a share of the national
+                        series. Blank cells have no unit data. Click a row to open that country below.
+                    </p>
+                    <div class="sn-legend" id="sn-ov-legend"></div>
+                    <div class="sn-ov-wrap" id="sn-ov-wrap">
+                        <canvas id="sn-ov-canvas" tabindex="0" role="application"
+                                aria-label="Heatmap of the share of national cholera cases captured by the subnational series, by country and year. Arrow keys move between cells; Enter opens the country."></canvas>
+                    </div>
+                </section>
+
+                <section class="sn-card" id="sn-country-card" aria-labelledby="sn-ct-title">
+                    <div class="sn-card-head">
+                        <h3 id="sn-ct-title">Country view</h3>
+                    </div>
+                    <div class="sn-controls">
+                        <label class="sn-field">Country <select id="sn-country"></select></label>
+                        <div class="sn-seg" id="sn-measure" role="group" aria-label="Measure">
+                            <button type="button" data-measure="cases" aria-pressed="true">Cases</button>
+                            <button type="button" data-measure="deaths" aria-pressed="false">Deaths</button>
+                        </div>
+                        <div class="sn-seg" id="sn-view" role="group" aria-label="View">
+                            <button type="button" data-view="heatmap" aria-pressed="true">Cases heatmap</button>
+                            <button type="button" data-view="evidence" aria-pressed="false">Evidence heatmap</button>
+                            <button type="button" data-view="series" aria-pressed="false">Time series</button>
+                        </div>
+                        <label class="sn-field">Years
+                            <select id="sn-window">
+                                <option value="span">Span of unit cases</option>
+                                <option value="all">All (1970&ndash;)</option>
+                                <option value="2000">2000&ndash;</option>
+                                <option value="2010">2010&ndash;</option>
+                                <option value="2018">2018&ndash;</option>
+                            </select>
+                        </label>
+                        <label class="sn-field">Sort
+                            <select id="sn-sort">
+                                <option value="cases">Most cases</option>
+                                <option value="parent">By province</option>
+                                <option value="name">A&ndash;Z</option>
+                            </select>
+                        </label>
+                        <label class="sn-field" id="sn-scale-field">Scale
+                            <select id="sn-scale">
+                                <option value="row">Each row its own</option>
+                                <option value="shared">Shared</option>
+                            </select>
+                        </label>
+                        <label class="sn-check"><input type="checkbox" id="sn-only"> Only units with cases</label>
+                        <input type="search" id="sn-search" placeholder="Find a unit" aria-label="Find a unit by name">
+                    </div>
+                    <div class="sn-status" id="sn-status" role="status" aria-live="polite"></div>
+                    <div class="sn-legend" id="sn-legend"></div>
+                    <div class="sn-plot" id="sn-plot">
+                        <canvas id="sn-nat-canvas" role="img"
+                                aria-label="National cholera cases per month with the sum of the subnational units, and the units' yearly share of the national total."></canvas>
+                        <div class="sn-rows-scroll" id="sn-rows-scroll" tabindex="0" role="application"
+                             aria-label="Subnational units by month. Arrow keys move between cells; Shift with left or right moves a year.">
+                            <canvas id="sn-rows-canvas" aria-hidden="true"></canvas>
+                            <div id="sn-rows-spacer"></div>
+                        </div>
+                        <div class="sn-empty" id="sn-empty" hidden></div>
+                        <canvas id="sn-axis-canvas" aria-hidden="true"></canvas>
+                    </div>
+                    <p class="sn-foot" id="sn-foot"></p>
+                </section>
+                <div class="sn-tip" id="sn-tip" role="tooltip" hidden></div>
+                <div class="sn-sr" id="sn-live" aria-live="polite"></div>
             </div>
         </div>
 
@@ -1921,8 +2519,8 @@ observation, including years held out of the typed series. Not yet suitable for 
 
         <div id="cholera-data" class="tab-content">
             <div class="academic-section">
-                <h2>Cholera Surveillance Data Explorer</h2>
-                <p>Browse quantitative cholera case observations mined by the 7-agent AI workflow from validated sources, including temporal coverage, geographic granularity, and epidemiological metrics.</p>
+                <h2>Cholera Data Observations</h2>
+                <p>Browse quantitative cholera case observations mined by the 7-agent AI workflow from validated sources, including temporal coverage, geographic granularity, and epidemiological metrics. The table lists the AI-collected observations (<code>data/{ISO}/cholera_data_ai.csv</code>); the JHU and WHO baseline observations are not listed here.</p>
                 
                 <div class="metadata-controls" style="margin: 1.5rem 0; display: flex; gap: 1rem; align-items: center;">
                     <select id="cholera-country-select" onchange="loadCholeraDataForCountry()" style="padding: 0.5rem; border-radius: 4px; border: 1px solid #dee2e6;">
@@ -1965,20 +2563,40 @@ observation, including years held out of the typed series. Not yet suitable for 
 
     <script>
         function showTab(tabName) {
-            // Hide all tab contents
-            const contents = document.querySelectorAll('.tab-content');
-            contents.forEach(content => content.classList.remove('active'));
-            
-            // Remove active class from all buttons
-            const buttons = document.querySelectorAll('.tab-button');
-            buttons.forEach(button => button.classList.remove('active'));
-            
-            // Show selected tab
-            document.getElementById(tabName).classList.add('active');
-            
-            // Add active class to clicked button
-            event.target.classList.add('active');
+            const tab = document.getElementById(tabName);
+            if (!tab) return;
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            tab.classList.add('active');
+            // Mark the tab's own button. (This used event.target, which is the
+            // <i> icon when the icon is clicked, and is undefined when a tab is
+            // opened from code or a link.)
+            document.querySelectorAll('.tab-button').forEach(button => {
+                const onclick = button.getAttribute('onclick') || '';
+                button.classList.toggle('active', onclick.includes(`'${tabName}'`));
+            });
+            if (typeof window.snOnTab === 'function') window.snOnTab(tabName);
         }
+
+        // Open the tab holding an element and scroll to it: links to a Methods
+        // section from other tabs, and #id links into the page (for example
+        // dashboard.html#methods-subnational-series). The Time Series:
+        // Subnational tab routes its own #subnational/... links.
+        function showSection(id) {
+            const el = document.getElementById(id);
+            const tab = el && el.closest('.tab-content');
+            if (!tab) return false;
+            showTab(tab.id);
+            if (el !== tab) el.scrollIntoView({ block: 'start' });
+            return true;
+        }
+        function showHashSection() {
+            const h = (location.hash || '').slice(1);
+            if (!h || h.startsWith('subnational/')) return;
+            let id;
+            try { id = decodeURIComponent(h); } catch (e) { return; }
+            showSection(id);
+        }
+        window.addEventListener('hashchange', showHashSection);
 
         // "Last updated" must mean when the DATA was rebuilt, not when the page
         // was opened. This previously rendered new Date(), so the dashboard always
@@ -2520,7 +3138,7 @@ observation, including years held out of the typed series. Not yet suitable for 
             // Build cards
             let html = '';
             countries.forEach(c => {
-                const plotPath = `../figures/dashboard/timeseries/cholera_timeseries_${c.iso}.png?v=e105897f565d`;
+                const plotPath = `../figures/dashboard/timeseries/cholera_timeseries_${c.iso}.png?v=ace7f67a45c5`;
                 html += `
                 <div class="timeline-card wts-card" data-iso="${c.iso}" data-country="${c.name}">
                     <div class="timeline-card-header">
@@ -2554,6 +3172,7 @@ observation, including years held out of the typed series. Not yet suitable for 
             loadTimelinePlots();
             loadWeeklyTimeseriesPlots();
             populateDataDropdowns();
+            showHashSection();
             
         });
         
@@ -2616,7 +3235,7 @@ observation, including years held out of the typed series. Not yet suitable for 
             let timelineHTML = '';
             countries.forEach(country => {
                 const filename = `${country.iso}_${country.name.replace(/\s+/g, '_')}_dual_timeline.png`;
-                const plotPath = `../figures/dashboard/timelines/${filename}?v=e105897f565d`;
+                const plotPath = `../figures/dashboard/timelines/${filename}?v=ace7f67a45c5`;
                 const statusBadge = statusBadges[country.status] || statusBadges['NOT_STARTED'];
                 
                 timelineHTML += `
@@ -2632,7 +3251,8 @@ observation, including years held out of the typed series. Not yet suitable for 
                         <div class="timeline-card-body">
                             <div class="timeline-chart-container">
                                 <img src="${plotPath}" 
-                                     alt="Dual-level timeline coverage for ${country.name}" 
+                                     alt="Dual-level timeline coverage for ${country.name}"
+                                     loading="lazy"
                                      onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                                 <div style="display: none; align-items: center; justify-content: center; height: 200px; color: #666; font-style: italic; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 5px;">
                                     <i class="fas fa-chart-area" style="margin-right: 0.5rem;"></i>
@@ -2652,17 +3272,17 @@ observation, including years held out of the typed series. Not yet suitable for 
         
         // Function to update the timeline count display
         function updateTimelineCount() {
-            const visibleCards = document.querySelectorAll('.timeline-card:not([style*="display: none"])');
+            const visibleCards = document.querySelectorAll('#timeline-grid .timeline-card:not([style*="display: none"])');
             const countSpan = document.getElementById('timeline-count');
             if (countSpan) {
-                const count = visibleCards.length || document.querySelectorAll('.timeline-card').length;
+                const count = visibleCards.length || document.querySelectorAll('#timeline-grid .timeline-card').length;
                 countSpan.textContent = `${count} timeline${count !== 1 ? 's' : ''}`;
             }
         }
         
         // Function to filter timeline plots based on selected country
         function filterTimelinePlots(selectedValue) {
-            const allCards = document.querySelectorAll('.timeline-card');
+            const allCards = document.querySelectorAll('#timeline-grid .timeline-card');
             
             if (selectedValue === 'all') {
                 // Show all cards
@@ -2676,7 +3296,7 @@ observation, including years held out of the typed series. Not yet suitable for 
                 });
                 
                 // Show only the selected country's card
-                const selectedCard = document.querySelector(`.timeline-card[data-iso="${selectedValue}"]`);
+                const selectedCard = document.querySelector(`#timeline-grid .timeline-card[data-iso="${selectedValue}"]`);
                 if (selectedCard) {
                     selectedCard.style.display = 'block';
                 }
@@ -18708,6 +19328,1993 @@ Zimbabwe,ZWE,COMPLETED,2026-11-17 15:29:16,458,3194,1970-2026,LOW,582,1940,13.8`
             
             return result;
         }
+    </script>
+    <script>
+    /* Subnational tab: province (ADM1) and district (ADM2) series by month.
+       Data: dashboard/subnational/index.json and {ISO}_{adm1|adm2}.json, written
+       by py/export_subnational_dashboard.py (schema in its docstring) on every
+       bash update_dashboard.sh. The data URL below carries a ?v= content stamp
+       kept current by py/stamp_figure_versions.py and checked by
+       py/validate_dashboard.py. Every name shown comes from the data and is
+       inserted with textContent. */
+    (function () {
+        'use strict';
+
+        const SN_SCHEMA = 1;
+        const snUrl = file => `./subnational/${file}?v=a2f5fb2179c3`;
+        const SN_FILE = /^[A-Z]{3}_adm[12]\.json$/;
+        const CACHE_MAX = 8;
+        const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+        const SN_COLORS = {
+            ink: '#191919', ink2: '#666666', grid: '#e7e7e7', faint: '#f1f1f1', base: '#c2c2c2',
+            // evidence (as figures/province|district/countries/*.png)
+            obs: '#2a78d6', spr: '#eb6834', spl: '#f5b393', zero: '#9e9c95', inf: '#d9d7d1',
+            // cases per month: one blue ramp; zero months a light neutral
+            seq: ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b'],
+            caseZero: '#dcdad4',
+            // deaths per month: one purple ramp, at the cases ramp's lightness steps
+            dseq: ['#eed7ef', '#dcb0de', '#c989cc', '#b660bb', '#95479a', '#723277', '#512154'],
+            // deaths not reported (a month with cases and no deaths figure): a hatch
+            nrBg: '#f3f1ec', nrLine: '#bdb8ad',
+            // a deaths share drawn from deaths that cover under half the year's cases
+            thinBg: '#ffffff',
+            // national panel
+            natObs: '#7f93a8', natSpr: '#c3cdd8', sumLine: '#191919', ratio: '#666666',
+            rowHi: 'rgba(1, 103, 175, 0.07)', select: 'rgba(1, 103, 175, 0.10)',
+        };
+        const CASE_EDGES = [1, 10, 30, 100, 300, 1000];
+        const CASE_LABELS = ['Under 1 (spread)', '1–10', '10–30', '30–100', '100–300', '300–1k', '1k+'];
+        const DEATH_EDGES = [1, 3, 10, 30, 100, 300];
+        const DEATH_LABELS = ['Under 1 (spread)', '1–3', '3–10', '10–30', '30–100', '100–300', '300+'];
+        // Spread from a total over more than idx.long_days (set by setSpan()).
+        let SPAN = '2 years';
+        const EVIDENCE = [null,
+            { c: SN_COLORS.obs, label: 'Reported weekly' },
+            { c: SN_COLORS.spr, label: `Spread from a total of up to ${SPAN}` },
+            { c: SN_COLORS.spl, label: `Spread from a total of over ${SPAN}` },
+            { c: SN_COLORS.zero, label: 'Reported or documented zero' },
+            { c: SN_COLORS.inf, label: 'Inferred zero (read as missing)' },
+            { c: null, label: 'Deaths not reported (cases, no deaths figure)' }];   // deaths only; hatched
+        // index.json year codes (py/export_subnational_dashboard.py); 8 is drawn as an outline.
+        const YEAR_CODES = [null,
+            { c: '#e4e3df', label: 'Zero cases, units and national', csv: 'both_zero' },
+            { c: '#eb6834', label: 'Unit cases, national zero', csv: 'national_zero' },
+            { c: '#cde2fb', label: 'Under 25%', csv: 'under_25pct' },
+            { c: '#6da7ec', label: '25–50%', csv: '25_to_50pct' },
+            { c: '#256abf', label: '50–80%', csv: '50_to_80pct' },
+            { c: '#0d366b', label: '80–125%', csv: '80_to_125pct' },
+            { c: '#f5b393', label: 'Over 125%', csv: 'over_125pct' },
+            { c: null, line: '#5f6670', label: 'No national data', csv: 'no_national_data' }];
+        const YEAR_ORDER = [3, 4, 5, 6, 7, 2, 1, 8];
+        const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const LEVELS = ['adm1', 'adm2'], VIEWS = ['heatmap', 'evidence', 'series'], MEASURES = ['cases', 'deaths'];
+        const WINDOWS = ['span', 'all', '2000', '2010', '2018'], SORTS = ['cases', 'parent', 'name'];
+        const LEVEL_NOUN = { adm1: ['province', 'provinces'], adm2: ['district', 'districts'] };
+
+        const NAT = { top: 22, barsH: 128, gap: 10, ratioH: 26, axisH: 22 };
+        const OV = { headH: 24, pitch: 16, cell: 14, rightW: 92 };
+        const RIGHT_W = 64;
+        // Narrower than this, a view is not drawn and a note says so.
+        const MIN_W = { plot: 200, ov: 240 };
+        const labelWidth = W => Math.round(Math.min(200, Math.max(72, W * 0.19)));
+
+        const S = {
+            idx: null, idxP: null, y0: 1970, nm: 0, cache: new Map(),
+            level: 'adm1', iso: null, view: 'heatmap', measure: 'cases', win: 'span', sort: 'cases', scale: 'row',
+            only: { adm1: false, adm2: true }, q: '', ovSort: 'name', ovRows: [],
+            L: null, rows: [], w0: 0, w1: 0, geo: null, ovGeo: null,
+            hover: null, cur: null, ovHover: null, ovCur: null, ptr: null,
+            token: 0, active: false, bound: false, inited: false, raf: 0, width: 0,
+            keepRow: null, emptyKey: null, shared: 0, pending: false,
+            tipBy: null, retip: false, ptrType: null,
+        };
+        const E = {};
+        let DPR = 1;
+
+        // ── small helpers ────────────────────────────────────────────────
+        const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+        const num = v => (typeof v === 'number' && isFinite(v)) ? v : null;
+        const snap = v => Math.round(v * DPR) / DPR;
+        const yearOf = m => S.y0 + Math.floor(m / 12);
+        const monthLabel = m => `${MONTHS[((m % 12) + 12) % 12]} ${yearOf(m)}`;
+        const plural = () => (S.L && S.L.noun && S.L.noun[1]) || nounOf(S.level)[1];
+        const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+        // The measure shown (cases or deaths), and a unit's monthly values and codes for it.
+        const isD = () => S.measure === 'deaths';
+        const measureWord = () => isD() ? 'deaths' : 'cases';
+        // The noun agrees with the number as shown: "1 death", "1.4 deaths".
+        const casesWord = v => fmt(v) === '1' ? 'case' : 'cases';
+        const deathsWord = v => fmt(v) === '1' ? 'death' : 'deaths';
+        const measureWordOf = v => isD() ? deathsWord(v) : casesWord(v);
+        const vals = u => isD() ? u.dtot : u.tot;
+        const codes = u => isD() ? u.dcd : u.cd;
+        // [singular, plural] the export gives for the country's units at a level
+        function nounOf(level) {
+            const e = entry(S.iso, level);
+            return e && Array.isArray(e.noun) && e.noun.length === 2 ? e.noun.map(String) : LEVEL_NOUN[level];
+        }
+        function spanText(days) {
+            if (!(days > 0)) return SPAN;
+            if (days < 365) return `${days} days`;
+            const y = Math.round(days / 365.25 * 10) / 10;
+            return `${y} year${y === 1 ? '' : 's'}`;
+        }
+        function setSpan(days) {
+            SPAN = spanText(days);
+            EVIDENCE[2].label = `Spread from a total of up to ${SPAN}`;
+            EVIDENCE[3].label = `Spread from a total of over ${SPAN}`;
+        }
+        // Units as a share of national, as shown: pct has one decimal below 10.
+        const pctText = (pct, us) => (pct === 0 && us > 0) ? '< 0.1%' : `${pct}%`;
+
+        function fmt(v) {
+            if (v === null || v === undefined || !isFinite(v)) return '–';
+            if (v <= 0) return '0';
+            if (v >= 10) return Math.round(v).toLocaleString('en-US');
+            if (v >= 1) return (Math.round(v * 10) / 10).toLocaleString('en-US');
+            return v < 0.01 ? '< 0.01' : String(Math.round(v * 100) / 100);
+        }
+        function fmtCompact(v) {
+            if (!(v > 0)) return '0';
+            if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M';
+            if (v >= 9999.5) return Math.round(v / 1e3) + 'k';
+            if (v >= 999.5) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+            return fmt(v);
+        }
+        function yearsText(w0, w1) {
+            const a = yearOf(w0), b = yearOf(w1 - 1);
+            return a === b ? String(a) : `${a}–${b}`;
+        }
+        function caseColor(v) {
+            const edges = isD() ? DEATH_EDGES : CASE_EDGES, seq = isD() ? SN_COLORS.dseq : SN_COLORS.seq;
+            for (let i = 0; i < edges.length; i++) if (v < edges[i]) return seq[i];
+            return seq[seq.length - 1];
+        }
+        // A share as a whole percentage that never rounds to 0% or 100% when it is not.
+        function shareText(part, whole) {
+            if (!(whole > 0)) return '–';
+            const p = 100 * part / whole;
+            if (p > 0 && p < 0.5) return '< 1%';
+            if (p < 100 && p >= 99.5) return '> 99%';
+            return `${Math.round(p)}%`;
+        }
+        // Case fatality ratio: deaths over the cases in weeks that report deaths.
+        function cfrText(d, c) {
+            if (!(c > 0) || !(d >= 0)) return null;
+            const p = 100 * d / c;
+            return p >= 10 ? `${Math.round(p)}%` : `${(Math.round(p * 10) / 10).toFixed(1)}%`;
+        }
+        function fit(ctx, text, maxW) {
+            if (maxW <= 0) return '';
+            if (ctx.measureText(text).width <= maxW) return text;
+            let lo = 0, hi = text.length;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (ctx.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid; else hi = mid - 1;
+            }
+            return lo > 0 ? text.slice(0, lo) + '…' : '';
+        }
+        function niceTicks(max) {
+            if (!(max > 0)) return [0, 1];
+            const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw)));
+            let step = 10 * p;
+            for (const f of [1, 2, 2.5, 5]) if (f * p >= raw) { step = f * p; break; }
+            const n = Math.max(1, Math.ceil(max / step - 1e-9));
+            return Array.from({ length: n + 1 }, (_, i) => i * step);
+        }
+        function yearStep(pxPerYear) {
+            for (const s of [1, 2, 5, 10, 20]) if (s * pxPerYear >= 36) return s;
+            return 20;
+        }
+        function setup(cv, w, h) {
+            DPR = Math.max(1, window.devicePixelRatio || 1);
+            const pw = Math.max(1, Math.round(w * DPR)), ph = Math.max(1, Math.round(h * DPR));
+            if (cv.width !== pw) cv.width = pw;
+            if (cv.height !== ph) cv.height = ph;
+            cv.style.width = w + 'px';
+            cv.style.height = h + 'px';
+            const ctx = cv.getContext('2d');
+            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+            return ctx;
+        }
+        function hline(ctx, x0, x1, y, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x0, Math.round(y * DPR) / DPR, x1 - x0, 1 / DPR);
+        }
+        function vline(ctx, x, y0, y1, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(Math.round(x * DPR) / DPR, y0, 1 / DPR, y1 - y0);
+        }
+        function outline(ctx, x, y, w, h, color, t) {
+            t = Math.min(t || 1.5, w / 2, h / 2);
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, w, t);
+            ctx.fillRect(x, y + h - t, w, t);
+            ctx.fillRect(x, y, t, h);
+            ctx.fillRect(x + w - t, y, t, h);
+        }
+        function ring(ctx, x0, y0, x1, y1, color) {
+            const t = 1.5;
+            ctx.fillStyle = color;
+            ctx.fillRect(x0 - t, y0 - t, x1 - x0 + 2 * t, t);
+            ctx.fillRect(x0 - t, y1, x1 - x0 + 2 * t, t);
+            ctx.fillRect(x0 - t, y0, t, y1 - y0);
+            ctx.fillRect(x1, y0, t, y1 - y0);
+        }
+        // 45° hatches drawn in device pixels (the context's scale is undone), so
+        // that their lines stay sharp on any screen. "nr": deaths not reported (a
+        // month with cases and no deaths figure); "thin": a year's deaths share
+        // drawn from deaths that cover under half of that year's cases.
+        const HATCHES = { nr: ['nrBg', 'nrLine'], thin: ['thinBg', 'ratio'] }, HATCH = {};
+        function hatch(ctx, kind = 'nr') {
+            const key = `${kind}@${DPR}`;
+            if (HATCH[key]) return HATCH[key];
+            const [bg, line] = HATCHES[kind].map(k => SN_COLORS[k]);
+            const s = Math.max(4, Math.round(5 * DPR)), cv = document.createElement('canvas');
+            cv.width = s;
+            cv.height = s;
+            const c = cv.getContext('2d');
+            c.fillStyle = bg;
+            c.fillRect(0, 0, s, s);
+            c.strokeStyle = line;
+            c.lineWidth = Math.max(1, Math.round(DPR));
+            c.beginPath();
+            for (const o of [-s, 0, s]) { c.moveTo(o, s); c.lineTo(o + s, 0); }
+            c.stroke();
+            const p = ctx.createPattern(cv, 'repeat');
+            if (p && typeof p.setTransform === 'function' && typeof DOMMatrix === 'function')
+                p.setTransform(new DOMMatrix([1 / DPR, 0, 0, 1 / DPR, 0, 0]));
+            return (HATCH[key] = p || bg);
+        }
+
+        // ── data ──────────────────────────────────────────────────────────
+        function fetchJSON(url) {
+            return fetch(url).then(r => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.json();
+            });
+        }
+        function loadIndex() {
+            if (!S.idxP) {
+                S.idxP = fetchJSON(snUrl('index.json')).then(idx => {
+                    if (!idx || idx.schema !== SN_SCHEMA || !idx.countries || !(idx.nm > 0))
+                        throw new Error('unexpected data format');
+                    S.idx = idx;
+                    S.y0 = idx.y0 || 1970;
+                    S.nm = idx.nm;
+                    return idx;
+                });
+                S.idxP.catch(() => { S.idxP = null; });
+            }
+            return S.idxP;
+        }
+        function entry(iso, level) {
+            const c = S.idx && S.idx.countries[iso];
+            return c ? c[level] : undefined;
+        }
+        function sparse(arr, nm) {
+            const out = new Float32Array(nm);
+            if (Array.isArray(arr)) {
+                for (let i = 0; i + 1 < arr.length; i += 2) {
+                    const m = arr[i];
+                    if (m >= 0 && m < nm) out[m] += +arr[i + 1] || 0;
+                }
+            }
+            return out;
+        }
+        function decodeRuns(r, nm, maxCode) {
+            const cd = new Uint8Array(nm);
+            r = Array.isArray(r) ? r : [];
+            for (let i = 0; i + 2 < r.length; i += 3) {
+                const a = Math.max(0, r[i] | 0), b = Math.min(nm, (r[i] | 0) + (r[i + 1] | 0)), c = r[i + 2] | 0;
+                if (b > a && c >= 1 && c <= maxCode) cd.fill(c, a, b);
+            }
+            return cd;
+        }
+        function decodeUnit(u, nm) {
+            u = u || {};
+            const cd = decodeRuns(u.r, nm, 5);
+            const o = sparse(u.o, nm), s = sparse(u.s, nm), x = sparse(u.x, nm);
+            const tot = new Float32Array(nm);
+            for (let m = 0; m < nm; m++) tot[m] = o[m] + s[m] + x[m];
+            // Deaths: month codes as for cases, plus 6 (not reported); "dr" is only
+            // written where they differ from the cases' codes. nr: the cases in weeks
+            // without a deaths figure, in months that have one.
+            const dcd = Array.isArray(u.dr) ? decodeRuns(u.dr, nm, 6) : cd;
+            const dO = sparse(u.do, nm), dS = sparse(u.ds, nm), dX = sparse(u.dx, nm), nr = sparse(u.nr, nm);
+            const dtot = new Float32Array(nm);
+            let fd = null, ld = null;
+            for (let m = 0; m < nm; m++) {
+                dtot[m] = dO[m] + dS[m] + dX[m];
+                if (dtot[m] > 0) {
+                    if (fd === null) fd = m;
+                    ld = m;
+                }
+            }
+            const name = String(u.n || ''), parent = String(u.p || '');
+            return { name, parent, nName: norm(name), nParent: norm(parent), code: String(u.c || ''),
+                     t: +u.t || 0, pw: u.pw | 0, ow: u.ow | 0,
+                     f: num(u.f), l: num(u.l), fp: num(u.fp), lp: num(u.lp), cd, o, s, x, tot,
+                     td: num(u.td), tc: num(u.tc), fd, ld, dcd, dO, dS, dX, dtot, nr };
+        }
+        // The cases in a month's weeks that report deaths (the CFR's denominator).
+        function casesWithDeaths(u, m) {
+            const c = u.dcd[m];
+            return c >= 1 && c <= 4 ? Math.max(0, u.tot[m] - u.nr[m]) : 0;
+        }
+        function decodeLevel(doc, nm, unavailable) {
+            const nat = decodeUnit(doc.nat, nm);
+            const units = unavailable ? [] : (Array.isArray(doc.units) ? doc.units : []).map(u => decodeUnit(u, nm));
+            const usum = new Float32Array(nm), urep = new Uint16Array(nm);
+            const usumD = new Float32Array(nm), urepD = new Uint16Array(nm);
+            for (const u of units) {
+                for (let m = 0; m < nm; m++) {
+                    const c = u.cd[m], d = u.dcd[m];
+                    if (c >= 1 && c <= 4) { urep[m]++; usum[m] += u.tot[m]; }
+                    if (d >= 1 && d <= 4) { urepD[m]++; usumD[m] += u.dtot[m]; }
+                }
+            }
+            const pair = v => !unavailable && Array.isArray(v) && v.length === 2 ? v.map(String) : null;
+            return { nat, units, usum, urep, usumD, urepD, noun: pair(doc.noun), unavailable: unavailable || null };
+        }
+        function loadLevel(iso, level) {
+            const e = entry(iso, level);
+            let file = e && e.file, unavailable = null;
+            if (!file) {
+                // No published series at this level: show the national series only.
+                unavailable = (e && e.local_only) ? 'local_only' : 'none';
+                const a = entry(iso, 'adm1');
+                file = a && a.file;
+            }
+            if (!file || !SN_FILE.test(file)) return Promise.reject(new Error(`no data file for ${iso}`));
+            const key = file + (unavailable ? '#national' : '');
+            let p = S.cache.get(key);
+            if (p) {
+                S.cache.delete(key);
+                S.cache.set(key, p);
+                return p;
+            }
+            p = fetchJSON(snUrl(file)).then(doc => {
+                if (!doc || doc.schema !== SN_SCHEMA) throw new Error('unexpected data format');
+                return decodeLevel(doc, S.nm, unavailable);
+            });
+            p.catch(() => S.cache.delete(key));
+            S.cache.set(key, p);
+            while (S.cache.size > CACHE_MAX) S.cache.delete(S.cache.keys().next().value);
+            return p;
+        }
+
+        // ── state -> rows ─────────────────────────────────────────────────
+        function windowRange() {
+            const nm = S.nm, L = S.L;
+            const at = y => Math.max(0, Math.min(nm - 1, (y - S.y0) * 12));
+            if (S.win === 'all') return [0, nm];
+            if (S.win !== 'span') return [at(+S.win), nm];
+            let a = Infinity, b = -Infinity;
+            const take = (f, l) => { if (f !== null && l !== null) { a = Math.min(a, f); b = Math.max(b, l); } };
+            if (L) {
+                for (const u of L.units) take(u.fp, u.lp);
+                if (a === Infinity) for (const u of L.units) take(u.f, u.l);
+                if (a === Infinity) take(L.nat.fp, L.nat.lp);
+            }
+            if (a === Infinity) return [0, nm];
+            const s = Math.max(0, (Math.floor(a / 12) - 1) * 12);
+            const e = Math.min(nm, (Math.floor(b / 12) + 2) * 12);
+            return [s, Math.max(e, Math.min(nm, s + 36))];
+        }
+        function winStats(u, w0, w1, deaths) {
+            const vs = deaths ? u.dtot : u.tot, cs = deaths ? u.dcd : u.cd;
+            let t = 0, has = 0, max = 0;
+            for (let m = w0; m < w1; m++) {
+                const v = vs[m];
+                t += v;
+                if (v > max) max = v;
+                const c = cs[m];
+                if (c >= 1 && c <= 4) has++;
+            }
+            // A window holding all of the unit's cases (deaths) shows its exact
+            // total (monthly values are rounded; their sum can differ by a case).
+            const [f, l, all] = deaths ? [u.fd, u.ld, u.td] : [u.fp, u.lp, u.t];
+            if (f !== null && all !== null && w0 <= f && l < w1) t = all;
+            return { t, has, max };
+        }
+        function levelWord() {
+            return S.level === 'adm1' ? 'province' : 'district';
+        }
+        function sortMode() {
+            return (S.sort === 'parent' && S.level !== 'adm2') ? 'cases' : S.sort;
+        }
+        function buildRows() {
+            const L = S.L;
+            S.rows = [];
+            S.shared = 0;
+            if (!L || L.unavailable) return;
+            const q = norm(S.q.trim());
+            // "Only units with cases" keeps the units with cases in either measure, so
+            // the units listed do not change with the measure; sort and scale follow it.
+            let list = L.units.map(u => {
+                const c = winStats(u, S.w0, S.w1, false);
+                return Object.assign({ u, ct: c.t }, isD() ? winStats(u, S.w0, S.w1, true) : c);
+            });
+            if (S.only[S.level]) list = list.filter(r => r.ct > 0);
+            if (q) list = list.filter(r => r.u.nName.includes(q) || r.u.nParent.includes(q));
+            const byName = (a, b) => collator.compare(a.u.name, b.u.name) || collator.compare(a.u.parent, b.u.parent);
+            const byCases = (a, b) => (b.t - a.t) || (b.has - a.has) || byName(a, b);
+            const mode = sortMode();
+            list.sort(mode === 'name' ? byName : byCases);
+            for (const r of list) if (r.max > S.shared) S.shared = r.max;
+            if (mode !== 'parent') {
+                S.rows = list;
+                return;
+            }
+            const groups = new Map();
+            for (const r of list) {
+                if (!groups.has(r.u.parent)) groups.set(r.u.parent, []);
+                groups.get(r.u.parent).push(r);
+            }
+            const order = Array.from(groups, ([p, rs]) => ({
+                p, rs, t: rs.reduce((s, r) => s + r.t, 0), max: rs.reduce((s, r) => Math.max(s, r.max), 0) }))
+                .sort((a, b) => (b.t - a.t) || collator.compare(a.p, b.p));
+            for (const g of order) {
+                S.rows.push({ hdr: g.p, n: g.rs.length, t: g.t, max: g.max });
+                for (const r of g.rs) S.rows.push(r);
+            }
+        }
+        function sortOverview() {
+            if (!S.idx) return;
+            const C = S.idx.countries, lv = S.level;
+            const isos = Object.keys(C);
+            const name = (a, b) => collator.compare(C[a].name, C[b].name);
+            const y = iso => { const e = C[iso][lv]; return e && Array.isArray(e.y) ? e.y : null; };
+            const first = iso => { const ys = y(iso); if (!ys) return Infinity; const i = ys.findIndex(v => v); return i < 0 ? Infinity : i; };
+            const near = iso => { const ys = y(iso); return ys ? ys.filter(v => v && v[0] === 6).length : -1; };
+            const cases = iso => { const e = C[iso][lv]; return e && e.file ? (+e.cases || 0) : -1; };
+            const by = {
+                name,
+                cases: (a, b) => (cases(b) - cases(a)) || name(a, b),
+                first: (a, b) => (first(a) - first(b)) || name(a, b),
+                complete: (a, b) => (near(b) - near(a)) || name(a, b),
+            }[S.ovSort] || name;
+            S.ovRows = isos.sort(by);
+        }
+
+        // ── controls, legend, status ──────────────────────────────────────
+        function pressed(group, attr, value) {
+            group.querySelectorAll(`button[${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value)));
+        }
+        function legendItem(parent, color, label, kind) {
+            const it = document.createElement('span');
+            it.className = 'sn-legend-item';
+            const sw = document.createElement('span');
+            sw.className = 'sn-sw' + (kind ? ` sn-sw-${kind}` : '');
+            if (color) sw.style.background = color;
+            it.appendChild(sw);
+            it.appendChild(document.createTextNode(label));
+            parent.appendChild(it);
+        }
+        function legendTitle(parent, text) {
+            const t = document.createElement('span');
+            t.className = 'sn-legend-title';
+            t.textContent = text;
+            parent.appendChild(t);
+        }
+        function legendBreak(parent) {
+            const br = document.createElement('span');
+            br.style.flexBasis = '100%';
+            br.style.height = '0';
+            parent.appendChild(br);
+        }
+        function renderOverviewLegend() {
+            const el = E.ovLegend;
+            el.replaceChildren();
+            legendTitle(el, 'Units ÷ national');
+            for (const c of YEAR_ORDER) {
+                const y = YEAR_CODES[c];
+                legendItem(el, y.c, y.label, y.c ? null : 'outline');
+            }
+            legendItem(el, null, 'No unit data', 'empty');
+        }
+        function renderLegend() {
+            const el = E.legend;
+            el.replaceChildren();
+            if (!S.L) return;
+            const P = cap(plural()), D = isD(), dw = D ? 'deaths ' : '';
+            legendTitle(el, D ? 'National deaths' : 'National');
+            legendItem(el, SN_COLORS.natObs, 'reported weekly');
+            legendItem(el, SN_COLORS.natSpr, 'spread from totals');
+            if (D) legendItem(el, null, 'not reported', 'hatch');
+            if (!S.L.unavailable) {
+                legendItem(el, SN_COLORS.sumLine, `Sum of ${plural()}`, 'line');
+                legendItem(el, SN_COLORS.ratio, `${P} ÷ national ${measureWord()}, per year (line marks 100%, bars stop at 150%)`);
+                legendItem(el, SN_COLORS.zero, 'both zero that year', 'line');
+                legendItem(el, null, `no national ${dw}data that year`, 'outline');
+                if (D) legendItem(el, null, 'deaths figures for under half of that year’s cases', 'thin');
+                legendBreak(el);
+                if (S.view === 'heatmap') {
+                    legendTitle(el, D ? 'Deaths per month' : 'Cases per month');
+                    const seq = D ? SN_COLORS.dseq : SN_COLORS.seq;
+                    (D ? DEATH_LABELS : CASE_LABELS).forEach((l, i) => legendItem(el, seq[i], l));
+                    legendItem(el, SN_COLORS.caseZero, 'Zero');
+                    if (D) legendItem(el, null, 'Not reported (cases, no deaths figure)', 'hatch');
+                    legendItem(el, null, 'No data', 'empty');
+                } else if (S.view === 'evidence') {
+                    legendTitle(el, D ? 'Evidence behind the deaths' : 'Evidence');
+                    for (let c = 1; c <= 5; c++) legendItem(el, EVIDENCE[c].c, EVIDENCE[c].label);
+                    if (D) legendItem(el, null, EVIDENCE[6].label, 'hatch');
+                    legendItem(el, null, 'No data', 'empty');
+                } else {
+                    legendTitle(el, D ? 'Deaths per month' : 'Cases per month');
+                    legendItem(el, SN_COLORS.obs, 'reported weekly');
+                    legendItem(el, SN_COLORS.spr, `spread, total of up to ${SPAN}`);
+                    legendItem(el, SN_COLORS.spl, `spread, total of over ${SPAN}`);
+                    legendItem(el, SN_COLORS.zero, D ? 'zero deaths' : 'zero reported', 'line');
+                    if (D) legendItem(el, null, 'not reported', 'hatch');
+                }
+            }
+        }
+        function refreshControls() {
+            pressed(E.level, 'data-level', S.level);
+            pressed(E.measure, 'data-measure', S.measure);
+            pressed(E.view, 'data-view', S.view);
+            const heat = E.view.querySelector('button[data-view="heatmap"]');
+            if (heat) heat.textContent = isD() ? 'Deaths heatmap' : 'Cases heatmap';
+            const most = E.sort.querySelector('option[value="cases"]');
+            if (most) most.textContent = isD() ? 'Most deaths' : 'Most cases';
+            E.nat.setAttribute('aria-label', `National cholera ${measureWord()} per month with the sum of the ` +
+                `subnational units, and the units’ yearly share of the national ${measureWord()}.`);
+            E.win.value = S.win;
+            const parentOpt = E.sort.querySelector('option[value="parent"]');
+            if (parentOpt) {
+                parentOpt.disabled = S.level !== 'adm2';
+                if (S.idx) parentOpt.textContent = `By ${nounOf('adm1')[0]}`;
+            }
+            E.sort.value = sortMode();
+            E.scale.value = S.scale;
+            E.scaleField.hidden = S.view !== 'series';
+            E.only.checked = !!S.only[S.level];
+            if (E.search.value !== S.q && document.activeElement !== E.search) E.search.value = S.q;
+            const unavailable = !!(S.L && S.L.unavailable);
+            for (const el of [E.sort, E.scale, E.only, E.search]) el.disabled = unavailable;
+            E.view.querySelectorAll('button').forEach(b => { b.disabled = unavailable; });
+            if (S.idx) {
+                for (const o of E.country.options) {
+                    const c = S.idx.countries[o.value];
+                    if (!c) continue;
+                    const e = c[S.level];
+                    let label = `${c.name} (${o.value})`;
+                    if (!e || !e.file) label += e && e.local_only ? ` – ${levelWord()} series kept local` : ` – no ${levelWord()} series`;
+                    if (o.textContent !== label) o.textContent = label;
+                }
+                if (S.iso) E.country.value = S.iso;
+                const c = S.idx.countries[S.iso];
+                E.title.textContent = c ? `Country view: ${c.name} (${S.iso}), ${nounOf(S.level)[1]} (${S.level.toUpperCase()})` : 'Country view';
+            }
+        }
+        function setStatus(text, isError) {
+            E.status.textContent = text;
+            E.status.classList.toggle('sn-error', !!isError);
+        }
+        function renderStatus() {
+            if (!S.L || !S.idx) return;
+            const c = S.idx.countries[S.iso];
+            if (S.L.unavailable) {
+                const what = levelWord();
+                setStatus(S.L.unavailable === 'local_only'
+                    ? `${c.name}’s ${what} series is kept local and is not published. National series shown.`
+                    : `${c.name} has no ${what} series. National series shown.`);
+                return;
+            }
+            const total = S.L.units.length, shown = S.rows.filter(r => r.u).length;
+            let t = `Showing ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${plural()}`;
+            const why = [];
+            if (S.only[S.level]) why.push('with cases in the years shown');
+            if (S.q.trim()) why.push(`matching “${S.q.trim()}”`);
+            if (why.length) t += ' ' + why.join(', ');
+            t += ` · ${yearsText(S.w0, S.w1)}`;
+            if (isD()) {
+                // How much of what is shown has a deaths figure at all.
+                let c = 0, cw = 0;
+                for (const r of S.rows) {
+                    if (!r.u) continue;
+                    for (let m = S.w0; m < S.w1; m++) { c += r.u.tot[m]; cw += casesWithDeaths(r.u, m); }
+                }
+                if (c > 0) t += ` · ${shareText(cw, c)} of their cases are in weeks that report deaths`;
+            }
+            if (S.view === 'series' && S.scale === 'shared') t += ` · shared scale, 0 to ${fmt(S.shared)} ${measureWord()} per month`;
+            setStatus(t);
+        }
+        function footLink(parent, href, text) {
+            const a = document.createElement('a');
+            a.href = href;
+            a.textContent = text;
+            parent.appendChild(a);
+        }
+        function renderFoot() {
+            const el = E.foot;
+            el.replaceChildren();
+            if (!S.idx || !S.iso) return;
+            const iso = S.iso;
+            const e = entry(iso, S.level);
+            const dir = S.level === 'adm1' ? 'province' : 'district';
+            const hex = v => typeof v === 'string' && /^[0-9a-f]{12}$/.test(v);
+            if (!/^[A-Z]{3}$/.test(iso)) return;
+            const parts = [];
+            if (e && e.file && hex(e.png)) parts.push(['../figures/' + dir + '/countries/' + dir + '_series_' + iso + '.png?v=' + e.png, 'weekly figure (PNG)']);
+            if (e && e.file && hex(e.csv)) parts.push(['../data/' + iso + '/cholera_' + S.level + '_weekly_' + iso + '.csv?v=' + e.csv, `weekly ${dir} series (CSV)`]);
+            const ncsv = S.idx.countries[iso] && S.idx.countries[iso].ncsv;
+            parts.push(['../data/' + iso + '/cholera_weekly_' + iso + '.csv' + (hex(ncsv) ? '?v=' + ncsv : ''), 'national weekly series (CSV)']);
+            el.appendChild(document.createTextNode('Weekly detail: '));
+            parts.forEach(([href, text], i) => {
+                if (i) el.appendChild(document.createTextNode(' · '));
+                footLink(el, href, text);
+            });
+            let latest = '';
+            if (S.L) {
+                let ul = null;
+                for (const u of S.L.units) if (u.l !== null && (ul === null || u.l > ul)) ul = u.l;
+                const bits = [];
+                if (S.L.nat.l !== null) bits.push(`national ${monthLabel(S.L.nat.l)}`);
+                if (ul !== null) bits.push(`${plural()} ${monthLabel(ul)}`);
+                if (bits.length) latest = `Latest month with data: ${bits.join(', ')}.`;
+            }
+            el.appendChild(document.createTextNode(
+                '. A week counts in the month holding its Thursday. Inferred zeros are shown as missing here ' +
+                '(the national model input keeps them as zeros with a low weight). ' +
+                (isD() ? 'Deaths are summed over the weeks that report them; a week with no cases counts as no ' +
+                         'deaths. Hatched months have cases but no deaths figure. The case fatality ratio (CFR) ' +
+                         'divides deaths by the cases in weeks that report deaths. ' : '') +
+                (e && e.file ? `Units are the current ${plural()}. ` : '') + latest));
+        }
+        function renderMeta() {
+            E.meta.textContent = S.idx ? `Monthly totals of the weekly series, data through ${S.idx.data_through}` : '';
+        }
+
+        // ── layout ────────────────────────────────────────────────────────
+        function rowMetrics(n) {
+            if (S.view === 'series') return { pitch: 50, h: 42, fs: 12 };
+            if (n <= 30) return { pitch: 20, h: 18, fs: 12 };
+            if (n <= 120) return { pitch: 15, h: 13, fs: 11 };
+            return { pitch: 12, h: 10, fs: 10 };
+        }
+        function layout() {
+            const W = Math.floor(E.plot.clientWidth);
+            if (W < MIN_W.plot) return null;
+            const rm = rowMetrics(S.rows.length);
+            const total = S.rows.length * rm.pitch;
+            const empty = !S.rows.length;
+            const maxView = Math.max(220, Math.round(window.innerHeight * 0.62));
+            const viewH = empty ? 140 : Math.min(total, maxView);
+            // Every height first (the rows canvas too), so a scroll bar, if the rows
+            // need one, is in place before the width is read.
+            E.scroll.style.height = viewH + 'px';
+            E.rows.style.height = viewH + 'px';
+            E.spacer.style.height = Math.max(0, total - viewH) + 'px';
+            E.scroll.classList.toggle('sn-scrollable', total > viewH);
+            E.scroll.tabIndex = empty ? -1 : 0;
+            const rowsW = Math.floor(E.scroll.clientWidth) || W;
+            const labelW = labelWidth(W);
+            const plotL = labelW, plotR = Math.max(plotL + 40, rowsW - RIGHT_W);
+            const k = (plotR - plotL) / Math.max(1, S.w1 - S.w0);
+            const ratioH = S.L && S.L.unavailable ? 0 : NAT.gap + NAT.ratioH;   // no units, no ratio strip
+            return { W, rowsW, labelW, plotL, plotR, k, viewH, total, empty,
+                     natH: NAT.top + NAT.barsH + ratioH + NAT.axisH,
+                     pitch: rm.pitch, h: rm.h, fs: rm.fs };
+        }
+        const xOf = (m, g) => g.plotL + (m - S.w0) * g.k;
+        function monthAt(x, g) {
+            if (x < g.plotL || x >= g.plotR) return null;
+            return Math.max(S.w0, Math.min(S.w1 - 1, S.w0 + Math.floor((x - g.plotL) / g.k)));
+        }
+
+        // ── drawing ───────────────────────────────────────────────────────
+        function schedule() {
+            if (!S.raf) S.raf = requestAnimationFrame(() => { S.raf = 0; drawAll(); });
+        }
+        function drawAll() {
+            if (!S.active || !S.idx || !E.tab.classList.contains('active')) return;
+            drawOverview();
+            if (S.L && !S.pending) drawCountry();   // while loading, the old view stays (dimmed)
+        }
+        function hoverMonth() {
+            if (S.cur) return S.cur.m;
+            return S.hover ? S.hover.m : null;
+        }
+        function hoverRow() {
+            if (S.cur) return S.cur.row;
+            return S.hover && S.hover.src === 'rows' ? S.hover.row : null;
+        }
+        function drawCountry() {
+            const g = layout();
+            S.geo = g;
+            if (!g) { drawTooNarrow(); return; }
+            if (S.keepRow !== null) {
+                E.scroll.scrollTop = S.keepRow * g.pitch;
+                S.keepRow = null;
+            }
+            E.empty.style.top = (g.natH + 1) + 'px';
+            E.empty.style.height = g.viewH + 'px';
+            renderEmpty(g);
+            drawNational(g);
+            drawRows(g);
+            const ctx = setup(E.axis, g.W, NAT.axisH);
+            if (!g.empty) drawYearTicks(ctx, g, 0);
+            // A keyboard cursor kept across a rebuild gets its tooltip back once drawn.
+            if (S.retip) {
+                S.retip = false;
+                if (S.cur) cursorTip();
+            }
+        }
+        // Too narrow to draw: say so, and shrink the canvases so that the page does
+        // not scroll sideways. Drawn again when the window widens.
+        function narrowNote(cv, W) {
+            const font = `12px ${FONT}`, lh = 16;
+            // The note wraps to the width it has (measured on the canvas before it is sized).
+            const m = cv.getContext('2d'), lines = [];
+            m.font = font;
+            let line = '';
+            for (const word of 'Too narrow to draw. Widen the window to see this chart.'.split(' ')) {
+                const next = line ? `${line} ${word}` : word;
+                if (line && m.measureText(next).width > W - 4) {
+                    lines.push(line);
+                    line = word;
+                } else line = next;
+            }
+            lines.push(line);
+            const ctx = setup(cv, W, 36 + lh * (lines.length - 1));
+            ctx.font = font;
+            ctx.fillStyle = SN_COLORS.ink2;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            lines.forEach((l, i) => ctx.fillText(fit(ctx, l, W - 4), 2, 18 + lh * i));
+        }
+        function drawTooNarrow() {
+            narrowNote(E.nat, Math.max(1, Math.floor(E.plot.clientWidth)));
+            for (const cv of [E.rows, E.axis]) setup(cv, 1, 1);
+            for (const el of [E.scroll, E.rows, E.spacer]) el.style.height = '0px';
+            E.scroll.classList.remove('sn-scrollable');
+            E.scroll.tabIndex = -1;
+            E.empty.hidden = true;
+            S.emptyKey = null;
+            S.cur = null;
+            S.hover = null;
+            hideTip('rowsKey');
+            hideTip('pointer');
+        }
+        function drawYearTicks(ctx, g, y) {
+            const step = yearStep(12 * g.k);
+            ctx.font = `11px ${FONT}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            for (let m = Math.ceil(S.w0 / 12) * 12; m < S.w1; m += 12) {
+                const yr = yearOf(m);
+                if (yr % step) continue;
+                const x = xOf(m, g);
+                vline(ctx, x, y, y + 4, SN_COLORS.base);
+                ctx.fillStyle = SN_COLORS.ink2;
+                const tw = ctx.measureText(String(yr)).width / 2;
+                if (x - tw >= g.plotL - 14 && x + tw <= g.plotR + 14) ctx.fillText(String(yr), x, y + 6);
+            }
+        }
+        function drawGrid(ctx, g, y0, y1) {
+            const step = yearStep(12 * g.k);
+            for (let m = Math.ceil(S.w0 / 12) * 12; m < S.w1; m += 12) {
+                if (yearOf(m) % step) continue;
+                vline(ctx, xOf(m, g), y0, y1, SN_COLORS.faint);
+            }
+        }
+        function drawNational(g) {
+            const ctx = setup(E.nat, g.W, g.natH);
+            const L = S.L, nat = L.nat, D = isD();
+            const top = NAT.top, bh = NAT.barsH, base = top + bh;
+            const showUnits = !L.unavailable;
+            const nv = vals(nat), usum = D ? L.usumD : L.usum, urep = D ? L.urepD : L.urep;
+            let ymax = 0;
+            for (let m = S.w0; m < S.w1; m++) {
+                if (nv[m] > ymax) ymax = nv[m];
+                if (showUnits && urep[m] && usum[m] > ymax) ymax = usum[m];
+            }
+            const ticks = niceTicks(ymax), ytop = ticks[ticks.length - 1];
+            const yOf = v => base - (v / ytop) * bh;
+            // title
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            ctx.font = `600 12px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink;
+            ctx.fillText('National', 0, 13);
+            ctx.font = `11px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink2;
+            // The caption stops short of the top y label (drawn at its height); where
+            // it does not fit, "per month" goes on a second line, below that label.
+            const room = g.plotL - 12 - ctx.measureText(fmtCompact(ytop)).width;
+            const caption = `${measureWord()} per month`;
+            if (ctx.measureText(caption).width <= room) ctx.fillText(caption, 0, 27);
+            else {
+                ctx.fillText(fit(ctx, measureWord(), room), 0, 27);
+                ctx.fillText(fit(ctx, 'per month', g.plotL - 12), 0, 40);
+            }
+            // months with national cases and no deaths figure: hatched behind the grid
+            if (D) {
+                ctx.fillStyle = hatch(ctx);
+                let m = S.w0;
+                while (m < S.w1) {
+                    if (nat.dcd[m] !== 6) { m++; continue; }
+                    let e = m;
+                    while (e < S.w1 && nat.dcd[e] === 6) e++;
+                    const x0 = snap(xOf(m, g));
+                    ctx.fillRect(x0, top, Math.max(1 / DPR, snap(xOf(e, g)) - x0), bh);
+                    m = e;
+                }
+            }
+            // grid + y labels
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            for (const t of ticks) {
+                const y = yOf(t);
+                hline(ctx, g.plotL, g.plotR, y, t === 0 ? SN_COLORS.base : SN_COLORS.grid);
+                ctx.fillStyle = SN_COLORS.ink2;
+                if (t > 0) ctx.fillText(fmtCompact(t), g.plotL - 6, y);
+            }
+            drawGrid(ctx, g, top, base);
+            // national bars: reported weekly, then spread, stacked
+            const gap = g.k >= 8 ? 2 : g.k >= 4 ? 1 : 0;
+            for (let m = S.w0; m < S.w1; m++) {
+                if (!(nv[m] > 0)) continue;
+                const x0 = snap(xOf(m, g)), x1 = Math.max(x0 + 1 / DPR, snap(xOf(m + 1, g)) - gap);
+                const po = D ? nat.dO[m] : nat.o[m], ps = D ? nat.dS[m] + nat.dX[m] : nat.s[m] + nat.x[m];
+                const ho = (po / ytop) * bh, hs = (ps / ytop) * bh;
+                if (ho > 0) { ctx.fillStyle = SN_COLORS.natObs; ctx.fillRect(x0, base - ho, x1 - x0, ho); }
+                if (hs > 0) { ctx.fillStyle = SN_COLORS.natSpr; ctx.fillRect(x0, base - ho - hs, x1 - x0, hs); }
+            }
+            // sum of units: a line through month centres, broken where no unit has data
+            if (showUnits) {
+                ctx.strokeStyle = SN_COLORS.sumLine;
+                ctx.lineWidth = 1.5;
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                let m = S.w0;
+                while (m < S.w1) {
+                    if (!urep[m]) { m++; continue; }
+                    let e = m;
+                    while (e < S.w1 && urep[e]) e++;
+                    ctx.beginPath();
+                    if (e - m === 1) {
+                        const y = yOf(usum[m]);
+                        ctx.moveTo(xOf(m, g) + 0.5, y);
+                        ctx.lineTo(Math.max(xOf(m + 1, g) - 0.5, xOf(m, g) + 1.5), y);
+                    } else {
+                        for (let i = m; i < e; i++) {
+                            const x = xOf(i + 0.5, g), y = yOf(usum[i]);
+                            if (i === m) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                        }
+                    }
+                    ctx.stroke();
+                    m = e;
+                }
+                drawRatio(ctx, g, base + NAT.gap);
+            }
+            // crosshair
+            const hm = hoverMonth();
+            if (hm !== null && hm >= S.w0 && hm < S.w1) vline(ctx, xOf(hm + 0.5, g), top, base, SN_COLORS.ink);
+            if (S.hover && S.hover.src === 'ratio') {
+                const a = Math.max(S.w0, S.hover.y * 12), b = Math.min(S.w1, S.hover.y * 12 + 12);
+                const r0 = base + NAT.gap;
+                ring(ctx, snap(xOf(a, g)), r0, snap(xOf(b, g)), r0 + NAT.ratioH, SN_COLORS.ink);
+            }
+            // right column header and x axis
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'alphabetic';
+            ctx.font = `11px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink2;
+            if (showUnits) {
+                const head = S.view === 'series' && S.scale !== 'shared' ? 'Peak month' : cap(measureWord());
+                ctx.fillText(head, g.rowsW - 2, g.natH - 4);
+            }
+            drawYearTicks(ctx, g, g.natH - NAT.axisH + 2);
+        }
+        function drawRatio(ctx, g, r0) {
+            const rh = NAT.ratioH, e = entry(S.iso, S.level);
+            const yt = e ? (isD() ? e.yd : e.y) : null;
+            const ys = Array.isArray(yt) ? yt : [];
+            const full = 1.5;   // bars capped at 150%
+            const y100 = r0 + rh - (1 / full) * rh;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.font = `11px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink2;
+            ctx.fillText(fit(ctx, `${cap(plural())} ÷ national`, g.labelW - 44), 0, r0 + rh / 2);
+            ctx.textAlign = 'right';
+            ctx.fillText('100%', g.plotL - 6, y100);
+            hline(ctx, g.plotL, g.plotR, r0 + rh, SN_COLORS.base);
+            const gap = 12 * g.k >= 8 ? 2 : 1;
+            for (let yy = Math.floor(S.w0 / 12); yy * 12 < S.w1; yy++) {
+                const v = ys[yy];
+                if (!v) continue;
+                const a = Math.max(S.w0, yy * 12), b = Math.min(S.w1, yy * 12 + 12);
+                const x0 = snap(xOf(a, g)) + (a === yy * 12 ? gap / 2 : 0);
+                const x1 = Math.max(x0 + 1, snap(xOf(b, g)) - (b === yy * 12 + 12 ? gap / 2 : 0));
+                const code = v[0], pct = v[1];
+                if (code === 8) {                     // no national data that year
+                    outline(ctx, x0, r0, x1 - x0, rh, YEAR_CODES[8].line, 1);
+                    continue;
+                }
+                if (code === 1) {
+                    ctx.fillStyle = SN_COLORS.zero;
+                    ctx.fillRect(x0, r0 + rh - 1.5, x1 - x0, 1.5);
+                    continue;
+                }
+                const ratio = pct === null || pct === undefined ? full : Math.min(full, Math.max(0, pct / 100));
+                const h = Math.max(1.5, ratio / full * rh);
+                if (isD() && thinDeaths(v)) {
+                    ctx.fillStyle = hatch(ctx, 'thin');
+                    ctx.fillRect(x0, r0 + rh - h, x1 - x0, h);
+                    outline(ctx, x0, r0 + rh - h, x1 - x0, h, SN_COLORS.ratio, 1);
+                } else {
+                    ctx.fillStyle = SN_COLORS.ratio;
+                    ctx.fillRect(x0, r0 + rh - h, x1 - x0, h);
+                }
+            }
+            hline(ctx, g.plotL, g.plotR, y100, SN_COLORS.ink);
+        }
+        function rowsStart(g) {
+            const top = E.scroll.scrollTop;
+            return { top, i0: Math.max(0, Math.floor(top / g.pitch)),
+                     i1: Math.min(S.rows.length, Math.ceil((top + g.viewH) / g.pitch)) };
+        }
+        function drawRows(g) {
+            const ctx = setup(E.rows, g.rowsW, g.viewH);
+            if (g.empty) return;
+            const { top, i0, i1 } = rowsStart(g);
+            drawGrid(ctx, g, 0, g.viewH);
+            const hr = hoverRow(), hm = hoverMonth();
+            if (hr !== null && hr >= i0 && hr < i1) {
+                ctx.fillStyle = SN_COLORS.rowHi;
+                ctx.fillRect(0, hr * g.pitch - top, g.rowsW, g.pitch);
+            }
+            const shared = S.view === 'series' && S.scale === 'shared' ? S.shared : 0;
+            for (let i = i0; i < i1; i++) {
+                const r = S.rows[i], y = i * g.pitch - top + (g.pitch - g.h) / 2;
+                drawLabel(ctx, r, y, g);
+                if (r.hdr !== undefined) continue;
+                if (S.view === 'series') drawSeriesRow(ctx, r, y, g, shared);
+                else drawHeatRow(ctx, r, y, g);
+            }
+            if (hm !== null) {
+                const x = xOf(hm + 0.5, g);
+                if (S.view === 'series') vline(ctx, x, 0, g.viewH, SN_COLORS.ink);
+                else if (hr !== null && S.rows[hr] && S.rows[hr].u) {
+                    const y = hr * g.pitch - top + (g.pitch - g.h) / 2;
+                    ring(ctx, snap(xOf(hm, g)), y, Math.max(snap(xOf(hm + 1, g)), snap(xOf(hm, g)) + 1), y + g.h, SN_COLORS.ink);
+                }
+            }
+        }
+        function drawLabel(ctx, r, y, g) {
+            const mid = y + g.h / 2;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            if (r.hdr !== undefined) {
+                ctx.font = `600 ${g.fs}px ${FONT}`;
+                ctx.fillStyle = SN_COLORS.ink;
+                const label = (r.hdr || `${cap(nounOf('adm1')[0])} not recorded`) + ` (${r.n})`;
+                ctx.fillText(fit(ctx, label, g.plotR - 8), 2, mid);
+                ctx.textAlign = 'right';
+                ctx.fillText(fmtCompact(S.view === 'series' && S.scale !== 'shared' ? r.max : r.t), g.rowsW - 2, mid);
+                hline(ctx, 0, g.rowsW, y - (g.pitch - g.h) / 2, SN_COLORS.base);
+                return;
+            }
+            const u = r.u, room = g.labelW - 10;
+            const withParent = S.level === 'adm2' && sortMode() !== 'parent' && u.parent;
+            ctx.font = `${g.fs}px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink;
+            if (S.view === 'series') {
+                ctx.fillText(fit(ctx, u.name, room), 2, y + 10);
+                if (withParent) {
+                    ctx.font = `11px ${FONT}`;
+                    ctx.fillStyle = SN_COLORS.ink2;
+                    ctx.fillText(fit(ctx, u.parent, room), 2, y + 25);
+                }
+            } else {
+                const name = fit(ctx, u.name, room);
+                ctx.fillText(name, 2, mid);
+                if (withParent) {
+                    const w = ctx.measureText(name).width + 6;
+                    if (room - w > 30) {
+                        ctx.fillStyle = SN_COLORS.ink2;
+                        ctx.fillText(fit(ctx, u.parent, room - w), 2 + w, mid);
+                    }
+                }
+            }
+            ctx.textAlign = 'right';
+            ctx.fillStyle = SN_COLORS.ink2;
+            ctx.font = `${Math.min(11, g.fs)}px ${FONT}`;
+            const right = S.view === 'series' ? (S.scale === 'shared' ? r.t : r.max) : r.t;
+            ctx.fillText(right > 0 ? fmtCompact(right) : (r.has ? '0' : '–'), g.rowsW - 2, S.view === 'series' ? y + 10 : mid);
+        }
+        // A cell's fill: a colour, 'hatch' (deaths not reported) or null (nothing drawn).
+        function heatColor(u, m) {
+            const c = codes(u)[m];
+            if (c === 6) return 'hatch';
+            if (S.view === 'evidence') return c ? EVIDENCE[c].c : null;
+            if (c === 0 || c === 5) return null;
+            const v = vals(u)[m];
+            return v > 0 ? caseColor(v) : SN_COLORS.caseZero;
+        }
+        function heatRank(u, m) {
+            const c = codes(u)[m];
+            // inferred lowest, then not reported, ..., reported weekly highest
+            if (S.view === 'evidence') return c === 6 ? 1.5 : c ? 6 - c : 0;
+            if (c === 6) return 0.5;
+            const v = vals(u)[m], edges = isD() ? DEATH_EDGES : CASE_EDGES;
+            if (!(v > 0)) return 1;
+            let i = 0;
+            while (i < edges.length && v >= edges[i]) i++;
+            return 2 + i;
+        }
+        function drawHeatRow(ctx, r, y, g) {
+            const u = r.u, runs = [];
+            let col = null, a = S.w0;
+            for (let m = S.w0; m <= S.w1; m++) {
+                const c = m < S.w1 ? heatColor(u, m) : null;
+                if (c === col) continue;
+                if (col) runs.push([a, m, col, heatRank(u, a)]);
+                col = c;
+                a = m;
+            }
+            // Each run covers every device pixel it touches, so runs share the pixels
+            // at their edges (and narrow months share whole pixels). Drawing from least
+            // to most informative gives a shared pixel its most informative month: a
+            // month with cases is never hidden by a zero or by a smaller neighbour.
+            runs.sort((p, q) => p[3] - q[3]);
+            for (const [r0, r1, color] of runs) {
+                const x0 = Math.floor(xOf(r0, g) * DPR) / DPR;
+                const x1 = Math.max(x0 + 1 / DPR, Math.ceil(xOf(r1, g) * DPR) / DPR);
+                ctx.fillStyle = color === 'hatch' ? hatch(ctx) : color;
+                ctx.fillRect(x0, y, x1 - x0, g.h);
+            }
+        }
+        function drawSeriesRow(ctx, r, y, g, shared) {
+            const u = r.u, h = g.h, base = y + h, D = isD();
+            const vs = vals(u), cs = codes(u);
+            const max = shared || r.max;
+            hline(ctx, g.plotL, g.plotR, base, SN_COLORS.faint);
+            // months with cases and no deaths figure: hatched
+            let m = S.w0;
+            while (D && m < S.w1) {
+                if (cs[m] !== 6) { m++; continue; }
+                let e = m;
+                while (e < S.w1 && cs[e] === 6) e++;
+                ctx.fillStyle = hatch(ctx);
+                const x0 = snap(xOf(m, g));
+                ctx.fillRect(x0, y, Math.max(1 / DPR, snap(xOf(e, g)) - x0), h);
+                m = e;
+            }
+            // months with data but no cases (deaths): a grey baseline
+            m = S.w0;
+            while (m < S.w1) {
+                const c = cs[m];
+                if (!(c >= 1 && c <= 4)) { m++; continue; }
+                let e = m;
+                while (e < S.w1 && cs[e] >= 1 && cs[e] <= 4) e++;
+                ctx.fillStyle = SN_COLORS.zero;
+                ctx.fillRect(snap(xOf(m, g)), base - 1, Math.max(1, snap(xOf(e, g)) - snap(xOf(m, g))), 1.5);
+                m = e;
+            }
+            if (!(max > 0)) return;
+            const gap = g.k >= 8 ? 2 : g.k >= 4 ? 1 : 0;
+            for (let i = S.w0; i < S.w1; i++) {
+                const v = vs[i];
+                if (!(v > 0)) continue;
+                const x0 = snap(xOf(i, g)), x1 = Math.max(x0 + 1 / DPR, snap(xOf(i + 1, g)) - gap);
+                const scale = h / max;
+                let yb = base;
+                const parts = D ? [[u.dO[i], SN_COLORS.obs], [u.dS[i], SN_COLORS.spr], [u.dX[i], SN_COLORS.spl]]
+                                : [[u.o[i], SN_COLORS.obs], [u.s[i], SN_COLORS.spr], [u.x[i], SN_COLORS.spl]];
+                const total = Math.max(1, v * scale);   // at least 1 px so presence shows
+                for (const [pv, color] of parts) {
+                    if (!(pv > 0)) continue;
+                    const ph = Math.min(h, total * (pv / v));
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x0, yb - ph, x1 - x0, ph);
+                    yb -= ph;
+                }
+            }
+        }
+        function renderEmpty(g) {
+            const L = S.L;
+            let msg = null, act = null, actLabel = '';
+            if (L && L.unavailable) {
+                msg = L.unavailable === 'local_only'
+                    ? `The ${levelWord()} series for this country is kept local and is not published.`
+                    : `This country has no ${levelWord()} series.`;
+                if (S.level === 'adm2') {
+                    act = 'adm1';
+                    actLabel = `Show ${nounOf('adm1')[1]}`;
+                }
+            } else if (g.empty && L) {
+                if (S.q.trim()) {
+                    msg = `No ${plural()} match “${S.q.trim()}”.`;
+                    act = 'clear';
+                    actLabel = 'Clear search';
+                } else if (S.only[S.level] && L.units.length) {
+                    msg = `No ${plural()} report cases in ${yearsText(S.w0, S.w1)}.`;
+                    act = 'all';
+                    actLabel = `Show all ${L.units.length} ${plural()}`;
+                } else msg = `No ${plural()} listed for this country.`;
+            }
+            const key = msg ? [msg, act, actLabel].join('|') : null;
+            if (key === S.emptyKey) return;
+            S.emptyKey = key;
+            if (!msg) {
+                E.empty.hidden = true;
+                E.empty.replaceChildren();
+                return;
+            }
+            E.empty.replaceChildren(document.createTextNode(msg));
+            if (act) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.act = act;
+                b.textContent = actLabel;
+                E.empty.appendChild(b);
+            }
+            E.empty.hidden = false;
+        }
+
+        // ── overview ──────────────────────────────────────────────────────
+        function drawOverview() {
+            if (!S.idx) return;
+            const W = Math.floor(E.ovWrap.clientWidth);
+            if (W < MIN_W.ov) {
+                narrowNote(E.ov, Math.max(1, W));
+                S.ovGeo = null;
+                S.ovCur = null;
+                S.ovHover = null;
+                hideTip('ovKey');
+                hideTip('ovPointer');
+                return;
+            }
+            const ny = Math.ceil(S.nm / 12);
+            const labelW = labelWidth(W), rightW = W < 480 ? 56 : OV.rightW;
+            const plotL = labelW, plotR = W - rightW;
+            const cw = (plotR - plotL) / ny;
+            const rows = S.ovRows;
+            const H = OV.headH + rows.length * OV.pitch + 2;
+            const ctx = setup(E.ov, W, H);
+            S.ovGeo = { W, H, plotL, plotR, cw, ny, labelW };
+            // header: years and right column title
+            ctx.font = `11px ${FONT}`;
+            ctx.fillStyle = SN_COLORS.ink2;
+            ctx.textBaseline = 'alphabetic';
+            ctx.textAlign = 'center';
+            const step = yearStep(cw);
+            for (let yy = 0; yy < ny; yy++) {
+                const yr = S.y0 + yy;
+                if (yr % step) continue;
+                ctx.fillText(String(yr), plotL + (yy + 0.5) * cw, OV.headH - 8);
+            }
+            ctx.textAlign = 'right';
+            ctx.fillText(rightW < OV.rightW ? 'Units' : 'Units with data', W - 2, OV.headH - 8);
+            const gapX = cw >= 8 ? 2 : 1;
+            rows.forEach((iso, i) => {
+                const y = OV.headH + i * OV.pitch;
+                const c = S.idx.countries[iso], e = c[S.level];
+                if (iso === S.iso) {
+                    ctx.fillStyle = SN_COLORS.select;
+                    ctx.fillRect(0, y - 1, W, OV.pitch);
+                }
+                if (S.ovHover && S.ovHover.row === i) {
+                    ctx.fillStyle = SN_COLORS.rowHi;
+                    ctx.fillRect(0, y - 1, W, OV.pitch);
+                }
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.font = `${iso === S.iso ? '600 ' : ''}12px ${FONT}`;
+                ctx.fillStyle = SN_COLORS.ink;
+                ctx.fillText(fit(ctx, c.name, labelW - 10), 2, y + OV.cell / 2);
+                ctx.font = `11px ${FONT}`;
+                ctx.fillStyle = SN_COLORS.ink2;
+                if (e && Array.isArray(e.y)) {
+                    for (let yy = 0; yy < ny; yy++) {
+                        const v = e.y[yy], yc = v && YEAR_CODES[v[0]];
+                        if (!yc) continue;
+                        const x0 = snap(plotL + yy * cw + gapX / 2), x1 = snap(plotL + (yy + 1) * cw - gapX / 2);
+                        if (yc.c) {
+                            ctx.fillStyle = yc.c;
+                            ctx.fillRect(x0, y, Math.max(1, x1 - x0), OV.cell);
+                        } else outline(ctx, x0, y, Math.max(1, x1 - x0), OV.cell, yc.line);
+                    }
+                    ctx.textAlign = 'right';
+                    ctx.fillStyle = SN_COLORS.ink2;
+                    ctx.fillText(`${(e.data || 0).toLocaleString('en-US')} / ${(e.units || 0).toLocaleString('en-US')}`, W - 2, y + OV.cell / 2);
+                } else {
+                    ctx.fillText(e && e.local_only ? 'District series kept local (not published)' : `No ${levelWord()} series`, plotL + 4, y + OV.cell / 2);
+                }
+            });
+            const h = S.ovCur || S.ovHover;
+            if (h && h.yy !== null && h.yy !== undefined && h.row < rows.length) {
+                const y = OV.headH + h.row * OV.pitch;
+                ring(ctx, snap(plotL + h.yy * cw + gapX / 2), y, snap(plotL + (h.yy + 1) * cw - gapX / 2), y + OV.cell, SN_COLORS.ink);
+            }
+        }
+        function ovHit(ev) {
+            const G = S.ovGeo;
+            if (!G) return null;
+            const rect = E.ov.getBoundingClientRect();
+            const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+            const row = Math.floor((y - OV.headH + 1) / OV.pitch);
+            if (row < 0 || row >= S.ovRows.length) return null;
+            const yy = (x >= G.plotL && x < G.plotR) ? Math.min(G.ny - 1, Math.floor((x - G.plotL) / G.cw)) : null;
+            return { row, yy };
+        }
+        // One year of the coverage table (index.json "y", or "yd" for deaths).
+        function yearLines(v, e, deaths) {
+            const [code, pct, us, ns, nrep, obsp] = v;
+            const P = plural0(e.noun), w = deaths ? 'deaths' : 'cases', dw = deaths ? 'deaths ' : '';
+            const lines = [];
+            if (code === 8) lines.push({ value: `No national ${dw}data`, label: 'this year' });
+            else if (pct !== null && pct !== undefined) lines.push({ value: pctText(pct, us), label: `of national ${w}` });
+            else if (code === 2) lines.push({ value: 'National series reports zero', label: '' });
+            else if (code === 1) lines.push({ value: `Zero ${w}`, label: `in ${P} and nationally` });
+            lines.push({ value: fmt(us), label: `${w} in ${P}` });
+            if (code !== 8) lines.push({ value: fmt(ns), label: `national ${w}` });
+            lines.push({ value: `${(nrep || 0).toLocaleString('en-US')} of ${(e.units || 0).toLocaleString('en-US')}`, label: `${P} with ${dw}data` });
+            if (obsp !== null && obsp !== undefined) lines.push({ value: `${obsp}%`, label: `of unit ${w} reported weekly` });
+            if (deaths) {
+                // "yd" years carry the share of cases in weeks that report deaths, units then national
+                const [ucov, ncov] = [v[7], v[8]];
+                if (ucov !== null && ucov !== undefined) lines.push({ value: `${ucov}%`, label: `of the ${P}’ cases in weeks that report deaths` });
+                if (ncov !== null && ncov !== undefined) lines.push({ value: `${ncov}%`, label: 'of national cases in weeks that report deaths' });
+            }
+            return lines;
+        }
+        // A deaths year (index.json "yd") whose deaths cover under half the cases on either side.
+        function thinDeaths(v) {
+            const low = x => x !== null && x !== undefined && x < 50;
+            return Array.isArray(v) && (low(v[7]) || low(v[8]));
+        }
+        function plural0(noun) { return (noun && noun[1]) || LEVEL_NOUN[S.level][1]; }
+        function ovTip(h, cx, cy, by) {
+            const iso = S.ovRows[h.row], c = S.idx.countries[iso], e = c[S.level];
+            if (!e || !Array.isArray(e.y)) {
+                showTip(cx, cy, c.name, [{ value: e && e.local_only ? 'District series kept local' : 'No series at this level', label: '' }], by);
+                return;
+            }
+            if (h.yy === null) {
+                showTip(cx, cy, `${c.name} (${iso})`, [
+                    { value: fmt(e.cases), label: `cases in ${plural0(e.noun)}, all years` },
+                    { value: `${e.data} of ${e.units}`, label: `${plural0(e.noun)} with data` },
+                    { value: 'Click', label: 'to open below' }], by);
+                return;
+            }
+            const v = e.y[h.yy], yr = S.y0 + h.yy;
+            if (!v) showTip(cx, cy, `${c.name} · ${yr}`, [{ value: 'No unit data', label: '' }], by);
+            else showTip(cx, cy, `${c.name} · ${yr}`, yearLines(v, e, false), by);
+        }
+        function ovMove(ev) {
+            const h = ovHit(ev);
+            S.ovCur = null;
+            const same = h && S.ovHover && h.row === S.ovHover.row && h.yy === S.ovHover.yy;
+            S.ovHover = h;
+            if (!h) hideTip('ovPointer'); else ovTip(h, ev.clientX, ev.clientY, 'ovPointer');
+            if (!same) schedule();
+        }
+        function ovClick(ev) {
+            const h = ovHit(ev);
+            if (!h) return;
+            openCountry(S.ovRows[h.row]);
+        }
+        function openCountry(iso) {
+            S.ovCur = null;
+            S.ovHover = null;
+            hideTip();
+            selectCountry(iso, true);
+            const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            E.card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+            // Keys go on to the country view, not to the overview that scrolled away.
+            E.country.focus({ preventScroll: true });
+        }
+        function ovCursorTip() {
+            const G = S.ovGeo, h = S.ovCur;
+            if (!G || !h) return;
+            const rect = E.ov.getBoundingClientRect();
+            const x = rect.left + (h.yy === null ? G.labelW / 2 : G.plotL + (h.yy + 0.5) * G.cw);
+            const y = rect.top + OV.headH + h.row * OV.pitch + OV.cell / 2;
+            if (y < 0 || y > window.innerHeight) { hideTip('ovKey'); return; }   // scrolled out of the window
+            ovTip(h, x, y, 'ovKey');
+            E.live.textContent = S.tipText;
+        }
+        // Scroll the page just enough to show the band from client y `top`, `h` high.
+        function reveal(top, h) {
+            const margin = 8, bottom = window.innerHeight - margin;
+            let d = 0;
+            if (top < margin) d = top - margin;
+            else if (top + h > bottom) d = Math.min(top - margin, top + h - bottom);
+            if (d) window.scrollBy({ top: d, left: 0, behavior: 'instant' });
+        }
+        function ovFocus() {
+            if (!E.ov.matches(':focus-visible') || !S.ovRows.length) return;
+            const row = Math.max(0, S.ovRows.indexOf(S.iso));
+            S.ovCur = { row, yy: (S.ovGeo ? S.ovGeo.ny : 1) - 1 };
+            ovCursorTip();
+            schedule();
+        }
+        function ovKey(ev) {
+            if (ev.altKey || ev.ctrlKey || ev.metaKey) return;      // leave browser shortcuts alone
+            if (!S.ovGeo || !S.ovRows.length) return;
+            const c = S.ovCur || { row: Math.max(0, S.ovRows.indexOf(S.iso)), yy: S.ovGeo.ny - 1 };
+            const ny = S.ovGeo.ny;
+            switch (ev.key) {
+                case 'ArrowDown': c.row++; break;
+                case 'ArrowUp': c.row--; break;
+                case 'ArrowRight': c.yy = c.yy === null ? 0 : c.yy + (ev.shiftKey ? 10 : 1); break;
+                case 'ArrowLeft': c.yy = c.yy === null ? 0 : c.yy - (ev.shiftKey ? 10 : 1); break;
+                case 'Home': c.yy = 0; break;
+                case 'End': c.yy = ny - 1; break;
+                case 'Enter': case ' ': ev.preventDefault(); openCountry(S.ovRows[c.row]); return;
+                case 'Escape': S.ovCur = null; hideTip('ovKey'); schedule(); return;
+                default: return;
+            }
+            ev.preventDefault();
+            c.row = Math.max(0, Math.min(S.ovRows.length - 1, c.row));
+            c.yy = Math.max(0, Math.min(ny - 1, c.yy));
+            S.ovCur = c;
+            S.ovHover = null;
+            reveal(E.ov.getBoundingClientRect().top + OV.headH + c.row * OV.pitch, OV.cell);
+            ovCursorTip();
+            schedule();
+        }
+
+        // ── country-view interaction ──────────────────────────────────────
+        function rowsHit(clientX, clientY) {
+            const g = S.geo;
+            if (!g || g.empty || S.pending) return null;
+            const rect = E.rows.getBoundingClientRect();
+            const x = clientX - rect.left, y = clientY - rect.top;
+            if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+            const row = Math.floor((y + E.scroll.scrollTop) / g.pitch);
+            if (row < 0 || row >= S.rows.length) return null;
+            return { src: 'rows', row, m: monthAt(x, g) };
+        }
+        function natHit(clientX, clientY) {
+            const g = S.geo;
+            if (!g || !S.L || S.pending) return null;
+            const rect = E.nat.getBoundingClientRect();
+            const x = clientX - rect.left, y = clientY - rect.top;
+            const m = monthAt(x, g);
+            if (m === null) return null;
+            const base = NAT.top + NAT.barsH, r0 = base + NAT.gap;
+            if (y >= NAT.top - 6 && y <= base + 2) return { src: 'nat', m };
+            if (!S.L.unavailable && y >= r0 - 2 && y <= r0 + NAT.ratioH + 2) return { src: 'ratio', m, y: Math.floor(m / 12) };
+            return null;
+        }
+        function unitTipContent(r, m) {
+            if (r.hdr !== undefined) {
+                return { title: r.hdr || `${cap(nounOf('adm1')[0])} not recorded`, lines: [
+                    { value: fmt(r.t), label: `${measureWord()} in ${yearsText(S.w0, S.w1)}` },
+                    { value: String(r.n), label: plural() + ' shown' }] };
+            }
+            const u = r.u;
+            const name = u.parent && S.level === 'adm2' ? `${u.name} · ${u.parent}` : u.name;
+            if (m === null) return { title: name, lines: unitSummary(u, r) };
+            const lines = monthLines(u, m, false);
+            lines.push(natLine(m));
+            return { title: `${name} · ${monthLabel(m)}`, lines };
+        }
+        // A unit over all its years (hovering its name).
+        function unitSummary(u, r) {
+            const D = isD(), lines = [];
+            const [f, l] = D ? [u.fd, u.ld] : [u.fp, u.lp];
+            if (f !== null && !(S.w0 <= f && l < S.w1))
+                lines.push({ value: fmt(r.t), label: `${measureWord()} in ${yearsText(S.w0, S.w1)}` });
+            const cfr = u.td !== null ? cfrText(u.td, u.tc) : null;
+            if (D) {
+                lines.push({ value: u.td !== null && (u.tc > 0 || u.td > 0) ? fmt(u.td) : 'Not reported', label: 'deaths, all years' },
+                           { value: fmt(u.t), label: 'cases, all years' });
+                if (u.t > 0) lines.push({ value: shareText(u.tc || 0, u.t), label: 'of them in weeks that report deaths' });
+                if (cfr) lines.push({ value: cfr, label: 'CFR, all years' });
+            } else {
+                lines.push({ value: fmt(u.t), label: 'cases, all years' },
+                           { value: u.pw.toLocaleString('en-US'), label: 'weeks with cases' },
+                           { value: u.ow.toLocaleString('en-US'), label: 'weeks reported weekly' });
+                if (cfr) lines.push({ value: fmt(u.td), label: `deaths, all years (CFR ${cfr})` });
+            }
+            if (u.f !== null) lines.push({ value: `${monthLabel(u.f)} – ${monthLabel(u.l)}`, label: 'data' });
+            if (u.code) lines.push({ value: u.code, label: 'unit code' });
+            return lines;
+        }
+        // One month of a unit, or of the national series (nat): the measure shown
+        // first, with its parts, then the other measure and the CFR.
+        function monthLines(u, m, nat) {
+            const D = isD(), pre = nat ? 'national ' : '', c = u.cd[m];
+            if (c === 0) return [{ value: nat ? 'No national data' : 'No data', label: '' }];
+            if (c === 5) return [nat ? { value: 'No national data', label: '(inferred or assumed zero)' }
+                                     : { value: 'No report', label: '(inferred zero, read as missing)' }];
+            const lines = [];
+            const parts = (o, s, x) => {
+                if (o > 0) lines.push({ key: nat ? SN_COLORS.natObs : SN_COLORS.obs, value: fmt(o), label: 'reported weekly' });
+                if (nat) {
+                    if (s + x > 0) lines.push({ key: SN_COLORS.natSpr, value: fmt(s + x), label: 'spread from totals' });
+                    return;
+                }
+                if (s > 0) lines.push({ key: SN_COLORS.spr, value: fmt(s), label: `spread, total of up to ${SPAN}` });
+                if (x > 0) lines.push({ key: SN_COLORS.spl, value: fmt(x), label: `spread, total of over ${SPAN}` });
+            };
+            const dc = u.dcd[m], fig = dc >= 1 && dc <= 4, cw = casesWithDeaths(u, m);
+            const some = fig && u.nr[m] > 0;          // only some of the month's weeks report deaths
+            const caseLine = () => ({ value: fmt(u.tot[m]), label: pre + casesWord(u.tot[m]) +
+                (u.tot[m] > 0 ? '' : ' · ' + EVIDENCE[c].label.toLowerCase()) });
+            const notReported = () => ({ value: `${nat ? 'National deaths' : 'Deaths'} not reported`, label: '' });
+            const withLine = () => ({ value: `${fmt(cw)} of ${fmt(u.tot[m])}`, label: 'cases in weeks that report deaths' });
+            const cfr = fig && u.tot[m] > 0 ? cfrText(u.dtot[m], cw) : null;
+            if (!D) {
+                lines.push(caseLine());
+                parts(u.o[m], u.s[m], u.x[m]);
+                if (dc === 6) lines.push(notReported());
+                else if (fig && (u.tot[m] > 0 || u.dtot[m] > 0)) {
+                    lines.push({ value: fmt(u.dtot[m]), label: pre + deathsWord(u.dtot[m]) });
+                    if (some) lines.push(withLine());
+                }
+            } else {
+                if (dc === 6) lines.push(notReported());
+                else {
+                    lines.push({ value: fmt(u.dtot[m]), label: pre + deathsWord(u.dtot[m]) +
+                        (u.dtot[m] > 0 || u.tot[m] > 0 ? '' : ' · no cases') });
+                    parts(u.dO[m], u.dS[m], u.dX[m]);
+                }
+                if (u.tot[m] > 0) lines.push(some ? withLine() : caseLine());
+            }
+            if (cfr) lines.push({ value: cfr, label: 'CFR' });
+            return lines;
+        }
+        function natLine(m) {
+            const nat = S.L.nat, D = isD();
+            const c = D ? nat.dcd[m] : nat.cd[m];
+            if (c >= 1 && c <= 4) return { key: SN_COLORS.natObs, value: fmt(vals(nat)[m]), label: `national ${measureWordOf(vals(nat)[m])}` };
+            if (c === 6) return { key: SN_COLORS.natObs, value: 'National deaths not reported', label: '' };
+            return { key: SN_COLORS.natObs, value: 'No data', label: 'national' };
+        }
+        function natTipContent(h) {
+            const L = S.L, nat = L.nat, D = isD();
+            if (h.src === 'ratio') {
+                const e = entry(S.iso, S.level), ys = e ? (D ? e.yd : e.y) : null;
+                const v = Array.isArray(ys) ? ys[h.y] : 0, yr = S.y0 + h.y;
+                const title = `${cap(plural())} ÷ national ${measureWord()} · ${yr}`;
+                if (!v) return { title, lines: [{ value: `No unit ${D ? 'deaths ' : ''}data`, label: '' }] };
+                return { title, lines: yearLines(v, e, D) };
+            }
+            const m = h.m, lines = monthLines(nat, m, true);
+            if (!L.unavailable) {
+                const usum = D ? L.usumD : L.usum, urep = D ? L.urepD : L.urep;
+                if (urep[m]) {
+                    lines.push({ key: SN_COLORS.sumLine, value: fmt(usum[m]), label: `${measureWordOf(usum[m])}, sum of ${plural()}` });
+                    lines.push({ value: `${urep[m]} of ${L.units.length}`, label: `${plural()} with ${D ? 'deaths ' : ''}data` });
+                } else lines.push({ key: SN_COLORS.sumLine, value: 'No data', label: `from ${plural()}` });
+            }
+            return { title: `${S.idx.countries[S.iso].name} · ${monthLabel(m)}`, lines };
+        }
+        function rowsMove(ev) {
+            S.ptr = { x: ev.clientX, y: ev.clientY };
+            S.ptrType = ev.pointerType || 'mouse';
+            S.cur = null;
+            const h = rowsHit(ev.clientX, ev.clientY);
+            setHover(h, ev.clientX, ev.clientY);
+        }
+        function natMove(ev) {
+            S.ptr = null;
+            S.cur = null;
+            const h = natHit(ev.clientX, ev.clientY);
+            setHover(h, ev.clientX, ev.clientY);
+        }
+        function setHover(h, cx, cy) {
+            const prev = S.hover;
+            S.hover = h;
+            if (!h) hideTip('pointer');
+            else {
+                const t = h.src === 'rows' ? unitTipContent(S.rows[h.row], h.m) : natTipContent(h);
+                showTip(cx, cy, t.title, t.lines, 'pointer');
+            }
+            const same = prev && h && prev.src === h.src && prev.row === h.row && prev.m === h.m;
+            if (!same) schedule();
+        }
+        function clearHover() {
+            S.ptr = null;
+            if (S.hover) {
+                S.hover = null;
+                schedule();
+            }
+            hideTip('pointer');
+        }
+        function onRowsScroll() {
+            if (S.pending) return;                     // nothing of the old series is shown
+            if (S.cur) cursorTip();
+            // A mouse stays put while the wheel scrolls: show what is now under it. A
+            // touch or pen scroll is a drag, not a look: drop the tooltip.
+            else if (S.ptr && S.ptrType === 'mouse') setHover(rowsHit(S.ptr.x, S.ptr.y), S.ptr.x, S.ptr.y);
+            else clearHover();
+            schedule();
+        }
+        // The first fully visible row.
+        function topRow(g) {
+            return Math.max(0, Math.min(S.rows.length - 1, Math.ceil(E.scroll.scrollTop / g.pitch - 1e-6)));
+        }
+        function clampCursor(c) {
+            if (!S.rows.length) return null;
+            return { row: Math.max(0, Math.min(S.rows.length - 1, c.row)), m: Math.max(S.w0, Math.min(S.w1 - 1, c.m)) };
+        }
+        function cursorTip() {
+            const g = S.geo, c = S.cur;
+            if (S.pending || !g || !c || !S.rows[c.row]) return;
+            const yIn = c.row * g.pitch - E.scroll.scrollTop;
+            const rect = E.rows.getBoundingClientRect();
+            const y = rect.top + yIn + g.pitch / 2;
+            // The cursor row scrolled out of the panel, or the panel out of the
+            // window: no tooltip until it is back in view.
+            if (yIn + g.pitch <= 0 || yIn >= g.viewH || y < 0 || y > window.innerHeight) {
+                hideTip('rowsKey');
+                return;
+            }
+            const x = rect.left + xOf(c.m + 0.5, g);
+            const t = unitTipContent(S.rows[c.row], c.m);
+            showTip(x, y, t.title, t.lines, 'rowsKey');
+            E.live.textContent = S.tipText;
+        }
+        function rowsFocus() {
+            if (S.pending || !E.scroll.matches(':focus-visible') || !S.rows.length || !S.geo) return;
+            S.cur = clampCursor({ row: topRow(S.geo), m: S.w1 - 1 });
+            cursorTip();
+            schedule();
+        }
+        function rowsKey(ev) {
+            if (ev.altKey || ev.ctrlKey || ev.metaKey) return;      // leave browser shortcuts alone
+            const g = S.geo;
+            if (!g || !S.rows.length || S.pending) return;
+            // With no cursor yet (after Escape, or focus by mouse), the first key puts
+            // it on the top visible row and the last month, without moving it.
+            const fresh = !S.cur;
+            const c = fresh ? { row: topRow(g), m: S.w1 - 1 } : { row: S.cur.row, m: S.cur.m };
+            const page = Math.max(1, Math.floor(g.viewH / g.pitch) - 1);
+            const step = fresh ? 0 : 1;
+            switch (ev.key) {
+                case 'ArrowDown': c.row += step; break;
+                case 'ArrowUp': c.row -= step; break;
+                case 'ArrowRight': c.m += step * (ev.shiftKey ? 12 : 1); break;
+                case 'ArrowLeft': c.m -= step * (ev.shiftKey ? 12 : 1); break;
+                case 'PageDown': c.row += page; break;
+                case 'PageUp': c.row -= page; break;
+                case 'Home': c.m = S.w0; break;
+                case 'End': c.m = S.w1 - 1; break;
+                case 'Escape': S.cur = null; hideTip('rowsKey'); schedule(); return;
+                default: return;
+            }
+            ev.preventDefault();
+            S.cur = clampCursor(c);
+            S.hover = null;
+            const yTop = S.cur.row * g.pitch;
+            if (yTop < E.scroll.scrollTop) E.scroll.scrollTop = yTop;
+            else if (yTop + g.pitch > E.scroll.scrollTop + g.viewH) E.scroll.scrollTop = yTop + g.pitch - g.viewH;
+            reveal(E.rows.getBoundingClientRect().top + yTop - E.scroll.scrollTop, g.pitch);
+            cursorTip();
+            schedule();
+        }
+
+        // ── tooltip ───────────────────────────────────────────────────────
+        function showTip(cx, cy, title, lines, by) {
+            const t = E.tip;
+            t.replaceChildren();
+            const head = document.createElement('div');
+            head.className = 'sn-tip-title';
+            head.textContent = title;
+            t.appendChild(head);
+            for (const ln of lines) {
+                const row = document.createElement('div');
+                row.className = 'sn-tip-row';
+                if (ln.key) {
+                    const k = document.createElement('span');
+                    k.className = 'sn-tip-key';
+                    k.style.background = ln.key;
+                    row.appendChild(k);
+                }
+                const v = document.createElement('strong');
+                v.textContent = ln.value;
+                row.appendChild(v);
+                if (ln.label) {
+                    const l = document.createElement('span');
+                    l.className = 'sn-tip-label';
+                    l.textContent = ' ' + ln.label;
+                    row.appendChild(l);
+                }
+                t.appendChild(row);
+            }
+            S.tipText = title + '. ' + lines.map(ln => (ln.value + (ln.label ? ' ' + ln.label : ''))).join('; ');
+            t.hidden = false;
+            t.style.left = '0px';
+            t.style.top = '0px';
+            const w = t.offsetWidth, h = t.offsetHeight;
+            let left = cx + 14, top = cy + 14;
+            if (left + w > window.innerWidth - 8) left = cx - w - 14;
+            if (top + h > window.innerHeight - 8) top = cy - h - 14;
+            t.style.left = Math.max(8, left) + 'px';
+            t.style.top = Math.max(8, top) + 'px';
+            S.tipBy = by || null;
+        }
+        // hideTip(by) hides the tooltip only if `by` showed it ('pointer',
+        // 'rowsKey', 'ovPointer', 'ovKey'), so that one control losing focus or the
+        // pointer does not hide another's; hideTip() hides it whoever showed it.
+        function hideTip(by) {
+            if (by && S.tipBy !== by) return;
+            if (E.tip) E.tip.hidden = true;
+            S.tipBy = null;
+        }
+
+        // ── state changes ─────────────────────────────────────────────────
+        function defaultIso() {
+            const isos = Object.keys(S.idx.countries);
+            return isos.sort((a, b) => collator.compare(S.idx.countries[a].name, S.idx.countries[b].name))[0];
+        }
+        function selectCountry(iso, resetScroll) {
+            if (!S.idx) return;
+            if (!iso || !S.idx.countries[iso]) iso = defaultIso();
+            S.iso = iso;
+            E.country.value = iso;
+            load(resetScroll);
+            schedule();
+        }
+        function setLevel(level) {
+            if (!LEVELS.includes(level) || level === S.level) return;
+            S.level = level;
+            S.cur = null;
+            S.hover = null;
+            sortOverview();
+            if (S.idx) load(true);
+            refreshControls();
+            schedule();
+        }
+        function load(resetScroll) {
+            const token = ++S.token;
+            // Until the new series arrives, nothing is drawn or read from the old
+            // one (S.L still belongs to the previous country or level).
+            S.pending = true;
+            S.cur = null;
+            S.hover = null;
+            hideTip();
+            E.plot.classList.add('sn-loading');
+            loadLevel(S.iso, S.level).then(L => {
+                if (token !== S.token) return;
+                S.pending = false;
+                S.L = L;
+                E.plot.classList.remove('sn-loading');
+                applyWindow(resetScroll);
+            }).catch(err => {
+                if (token !== S.token) return;
+                S.pending = false;
+                E.plot.classList.remove('sn-loading');
+                loadFailed(err);
+            });
+        }
+        function loadFailed(err) {
+            // Nothing of the previous country or level stays on screen.
+            S.L = null;
+            S.rows = [];
+            S.geo = null;
+            for (const cv of [E.nat, E.rows, E.axis]) setup(cv, 1, 1);
+            E.scroll.style.height = '140px';
+            E.spacer.style.height = '0px';
+            E.scroll.classList.remove('sn-scrollable');
+            E.scroll.tabIndex = -1;
+            const msg = err && err.message ? err.message : String(err);
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.dataset.act = 'retry';
+            retry.textContent = 'Try again';
+            E.empty.replaceChildren(document.createTextNode(`Could not load this series (${msg}).`), retry);
+            E.empty.style.top = (E.nat.offsetHeight + 1) + 'px';
+            E.empty.style.height = '140px';
+            E.empty.hidden = false;
+            S.emptyKey = 'error';
+            refreshControls();
+            renderLegend();
+            renderFoot();
+            writeHash();
+            showError(err);
+        }
+        function applyWindow(resetScroll) {
+            [S.w0, S.w1] = windowRange();
+            rebuildRows(resetScroll);
+        }
+        function rebuildRows(resetScroll) {
+            buildRows();
+            S.hover = null;
+            S.cur = S.cur ? clampCursor(S.cur) : null;
+            if (resetScroll) {
+                E.scroll.scrollTop = 0;
+                S.keepRow = null;                      // a reset wins over a kept row
+            }
+            refreshControls();
+            renderLegend();
+            renderStatus();
+            renderFoot();
+            writeHash();
+            hideTip();
+            S.retip = !!S.cur;
+            schedule();
+        }
+        // A control changed while a series loads: keep the setting; the load
+        // applies it when the series arrives.
+        function whenLoaded(fn) {
+            if (S.pending) refreshControls();
+            else fn();
+        }
+        function showError(err) {
+            const msg = err && err.message ? err.message : String(err);
+            const local = location.protocol === 'file:';
+            const text = `Could not load the subnational series (${msg}).` +
+                (local ? ' Open the dashboard from its web address, or serve the repository folder over http, not as a local file.' : '');
+            setStatus(text, true);
+            if (!S.idx) E.meta.textContent = text;
+        }
+        function emptyAction(act) {
+            const hadFocus = E.empty.contains(document.activeElement);
+            if (act === 'adm1') setLevel('adm1');
+            else if (act === 'clear') { S.q = ''; E.search.value = ''; rebuildRows(true); }
+            else if (act === 'all') { S.only[S.level] = false; rebuildRows(true); }
+            else if (act === 'retry') load(true);
+            // The button goes away with the empty state: put focus on the control it changed.
+            if (!hadFocus) return;
+            const to = { adm1: E.level.querySelector('button[data-level="adm1"]'), clear: E.search,
+                         all: E.only, retry: E.country }[act];
+            if (to) to.focus({ preventScroll: true });
+        }
+        function downloadCSV(ev) {
+            ev.preventDefault();
+            if (!S.idx) return;
+            const q = s => /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+            const out = ['iso,country,level,year,status,units_cases,national_cases,units_pct_of_national,' +
+                         'units_with_data,units_total,pct_unit_cases_reported_weekly,national_has_data'];
+            const isos = Object.keys(S.idx.countries).sort();
+            for (const lv of LEVELS) {
+                for (const iso of isos) {
+                    const c = S.idx.countries[iso], e = c[lv];
+                    if (!e || !Array.isArray(e.y)) continue;
+                    e.y.forEach((v, i) => {
+                        if (!v) return;
+                        const [code, pct, us, ns, nrep, obsp, nhas] = v;
+                        const blank = x => (x === null || x === undefined) ? '' : x;
+                        out.push([iso, q(c.name), lv, S.y0 + i, YEAR_CODES[code] ? YEAR_CODES[code].csv : code, us,
+                                  blank(ns), blank(pct), nrep, e.units, blank(obsp), nhas].join(','));
+                    });
+                }
+            }
+            // The byte-order mark lets spreadsheet programs read the names as UTF-8.
+            const blob = new Blob(['\ufeff' + out.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `subnational_coverage_by_year_${String(S.idx.data_through).replace(/[^0-9-]/g, '')}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+
+        // ── deep links: #subnational/ISO/level/view/years/measure ───────
+        function readHash() {
+            const raw = location.hash || '';
+            if (!raw.startsWith('#subnational')) return false;
+            const p = raw.slice(1).split('/').map(x => {
+                try { return decodeURIComponent(x); } catch (e) { return ''; }
+            });
+            if (p[0] !== 'subnational') return false;
+            const iso = (p[1] || '').toUpperCase(), low = i => (p[i] || '').toLowerCase();
+            if (/^[A-Z]{3}$/.test(iso)) S.iso = iso;
+            if (LEVELS.includes(low(2))) S.level = low(2);
+            const view = low(3) === 'cases' ? 'heatmap' : low(3);    // 'cases': the heatmap's old name
+            if (VIEWS.includes(view)) S.view = view;
+            if (WINDOWS.includes(low(4))) S.win = low(4);
+            if (MEASURES.includes(low(5))) S.measure = low(5);
+            return true;
+        }
+        function writeHash() {
+            if (!S.active || !S.iso) return;
+            const h = `#subnational/${S.iso}/${S.level}/${S.view}/${S.win}/${S.measure}`;
+            if (location.hash !== h) history.replaceState(null, '', h);
+        }
+        function clearHash() {
+            if ((location.hash || '').startsWith('#subnational')) history.replaceState(null, '', location.pathname + location.search);
+        }
+
+        // ── activation ────────────────────────────────────────────────────
+        function bind() {
+            E.tab = document.getElementById('subnational-series');
+            E.level = document.getElementById('sn-level');
+            E.meta = document.getElementById('sn-meta');
+            E.ovSort = document.getElementById('sn-ov-sort');
+            E.ovCsv = document.getElementById('sn-ov-csv');
+            E.ovLegend = document.getElementById('sn-ov-legend');
+            E.ovWrap = document.getElementById('sn-ov-wrap');
+            E.ov = document.getElementById('sn-ov-canvas');
+            E.card = document.getElementById('sn-country-card');
+            E.title = document.getElementById('sn-ct-title');
+            E.country = document.getElementById('sn-country');
+            E.measure = document.getElementById('sn-measure');
+            E.view = document.getElementById('sn-view');
+            E.win = document.getElementById('sn-window');
+            E.sort = document.getElementById('sn-sort');
+            E.scaleField = document.getElementById('sn-scale-field');
+            E.scale = document.getElementById('sn-scale');
+            E.only = document.getElementById('sn-only');
+            E.search = document.getElementById('sn-search');
+            E.status = document.getElementById('sn-status');
+            E.legend = document.getElementById('sn-legend');
+            E.plot = document.getElementById('sn-plot');
+            E.nat = document.getElementById('sn-nat-canvas');
+            E.scroll = document.getElementById('sn-rows-scroll');
+            E.rows = document.getElementById('sn-rows-canvas');
+            E.spacer = document.getElementById('sn-rows-spacer');
+            E.empty = document.getElementById('sn-empty');
+            E.axis = document.getElementById('sn-axis-canvas');
+            E.foot = document.getElementById('sn-foot');
+            E.tip = document.getElementById('sn-tip');
+            E.live = document.getElementById('sn-live');
+            return Object.values(E).every(Boolean);
+        }
+        function wire() {
+            E.level.addEventListener('click', ev => {
+                const b = ev.target.closest('button[data-level]');
+                if (b) setLevel(b.dataset.level);
+            });
+            E.measure.addEventListener('click', ev => {
+                const b = ev.target.closest('button[data-measure]');
+                if (!b || !MEASURES.includes(b.dataset.measure) || b.dataset.measure === S.measure) return;
+                S.measure = b.dataset.measure;
+                // Sorted by the measure, the rows change order: back to the top.
+                whenLoaded(() => rebuildRows(sortMode() === 'cases'));
+            });
+            E.view.addEventListener('click', ev => {
+                const b = ev.target.closest('button[data-view]');
+                if (!b || !VIEWS.includes(b.dataset.view) || b.dataset.view === S.view) return;
+                if (S.geo && !S.pending) S.keepRow = Math.floor(E.scroll.scrollTop / S.geo.pitch);
+                S.view = b.dataset.view;
+                whenLoaded(() => rebuildRows(false));
+            });
+            E.country.addEventListener('change', () => selectCountry(E.country.value, true));
+            E.win.addEventListener('change', () => {
+                if (WINDOWS.includes(E.win.value)) S.win = E.win.value;
+                whenLoaded(() => applyWindow(true));
+            });
+            E.sort.addEventListener('change', () => {
+                if (SORTS.includes(E.sort.value)) S.sort = E.sort.value;
+                whenLoaded(() => rebuildRows(true));
+            });
+            E.scale.addEventListener('change', () => {
+                S.scale = E.scale.value === 'shared' ? 'shared' : 'row';
+                whenLoaded(() => rebuildRows(false));
+            });
+            E.only.addEventListener('change', () => {
+                S.only[S.level] = E.only.checked;
+                whenLoaded(() => rebuildRows(true));
+            });
+            let timer = 0;
+            E.search.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => { S.q = E.search.value; whenLoaded(() => rebuildRows(true)); }, 120);
+            });
+            E.ovSort.addEventListener('change', () => { S.ovSort = E.ovSort.value; sortOverview(); schedule(); });
+            E.ovCsv.addEventListener('click', downloadCSV);
+            E.ov.addEventListener('pointermove', ovMove);
+            E.ov.addEventListener('pointerleave', () => { S.ovHover = null; hideTip('ovPointer'); schedule(); });
+            E.ov.addEventListener('click', ovClick);
+            E.ov.addEventListener('keydown', ovKey);
+            E.ov.addEventListener('focus', ovFocus);
+            E.ov.addEventListener('blur', () => { S.ovCur = null; hideTip('ovKey'); schedule(); });
+            E.nat.addEventListener('pointermove', natMove);
+            E.rows.addEventListener('pointermove', rowsMove);
+            // Touch and pen: a tap shows the tooltip (touch has no hover), and a tap
+            // elsewhere hides it. A finger's pointerleave follows every lift, so it
+            // does not hide the tooltip; a mouse's or a hovering pen's does. When the
+            // browser takes a touch over to scroll (pointercancel), the tooltip goes.
+            const tap = fn => ev => { if (ev.pointerType && ev.pointerType !== 'mouse') fn(ev); };
+            E.nat.addEventListener('pointerdown', tap(natMove));
+            E.rows.addEventListener('pointerdown', tap(rowsMove));
+            const leave = ev => { if (ev.pointerType !== 'touch') clearHover(); };
+            E.nat.addEventListener('pointerleave', leave);
+            E.rows.addEventListener('pointerleave', leave);
+            E.nat.addEventListener('pointercancel', clearHover);
+            E.rows.addEventListener('pointercancel', clearHover);
+            // The tooltip is fixed to the window: when the page scrolls, a keyboard
+            // cursor's follows its cell (or hides off screen) and a pointer's goes.
+            window.addEventListener('scroll', () => {
+                if (!S.active) return;
+                if (S.cur) cursorTip();
+                if (S.ovCur) ovCursorTip();
+                if (S.hover || S.ovHover) {
+                    S.hover = null;
+                    S.ovHover = null;
+                    S.ptr = null;
+                    hideTip('pointer');
+                    hideTip('ovPointer');
+                    schedule();
+                }
+            }, { passive: true });
+            document.addEventListener('pointerdown', ev => {
+                if (!S.active || !ev.pointerType || ev.pointerType === 'mouse') return;
+                if (ev.target !== E.nat && ev.target !== E.rows) clearHover();
+            }, { passive: true });
+            E.scroll.addEventListener('scroll', onRowsScroll, { passive: true });
+            E.scroll.addEventListener('keydown', rowsKey);
+            E.scroll.addEventListener('focus', rowsFocus);
+            E.scroll.addEventListener('blur', () => { S.cur = null; hideTip('rowsKey'); schedule(); });
+            E.empty.addEventListener('click', ev => {
+                const b = ev.target.closest('button[data-act]');
+                if (b) emptyAction(b.dataset.act);
+            });
+            const onResize = () => {
+                const w = E.tab.clientWidth;
+                if (w !== S.width) { S.width = w; schedule(); }
+            };
+            if ('ResizeObserver' in window) new ResizeObserver(onResize).observe(E.tab);
+            window.addEventListener('resize', schedule);
+            window.addEventListener('hashchange', () => {
+                if (!readHash()) return;
+                if (!E.tab.classList.contains('active') && typeof showTab === 'function') showTab('subnational-series');
+                else if (S.idx) { sortOverview(); selectCountry(S.iso, true); }
+            });
+        }
+        function initFromIndex(idx) {
+            setSpan(idx.long_days);
+            const all = E.win.querySelector('option[value="all"]');
+            if (all) all.textContent = `All (${S.y0}–)`;
+            const isos = Object.keys(idx.countries).sort((a, b) => collator.compare(idx.countries[a].name, idx.countries[b].name));
+            E.country.replaceChildren(...isos.map(iso => new Option(`${idx.countries[iso].name} (${iso})`, iso)));
+            if (!S.iso || !idx.countries[S.iso]) S.iso = isos[0];
+            renderMeta();
+            renderOverviewLegend();
+            sortOverview();
+            S.inited = true;
+        }
+        function activate() {
+            S.active = true;
+            if (!S.bound) {
+                if (!bind()) return;
+                wire();
+                S.bound = true;
+            }
+            refreshControls();
+            startIndex(false);
+            writeHash();
+            schedule();
+        }
+        function startIndex(refocus) {
+            if (!S.idx) setStatus('Loading the subnational series…');
+            loadIndex().then(idx => {
+                if (!S.inited) initFromIndex(idx);
+                selectCountry(S.iso, false);
+                if (refocus) E.country.focus({ preventScroll: true });
+            }).catch(err => {
+                showError(err);
+                if (S.idx) return;
+                // Without the index nothing else works: offer to load it again.
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.textContent = 'Try again';
+                b.addEventListener('click', () => startIndex(document.activeElement === b));
+                E.status.appendChild(b);
+                if (refocus) b.focus({ preventScroll: true });
+            });
+        }
+        window.snOnTab = function (tabName) {
+            if (tabName === 'subnational-series') activate();
+            else if (S.active) {
+                S.active = false;
+                hideTip();
+                clearHash();
+            }
+        };
+        document.addEventListener('DOMContentLoaded', () => {
+            if (readHash() && typeof showTab === 'function') showTab('subnational-series');
+        });
+    })();
     </script>
 </body>
 </html>
