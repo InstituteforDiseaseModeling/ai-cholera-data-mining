@@ -12,6 +12,7 @@ Usage:
     python py/build_country_profiles.py --check    # validate only, non-zero exit on error
 """
 
+import argparse
 import json
 import sys
 from datetime import datetime, timezone
@@ -116,7 +117,11 @@ def validate(profiles, mosaic_isos, mapping):
 
 
 def main():
-    check_only = "--check" in sys.argv
+    ap = argparse.ArgumentParser(
+        description="Build reference/country_profiles.json from the part A/B source dicts.")
+    ap.add_argument("--check", action="store_true",
+                    help="validate only; write nothing; non-zero exit on error")
+    check_only = ap.parse_args().check
     profiles = {**PROFILES_A, **PROFILES_B, **PROFILES_PILOT}
     mosaic_isos, mapping = load_mosaic_isos()
 
