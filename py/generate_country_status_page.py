@@ -437,7 +437,7 @@ def collect_pilots(ctx=None):
         r = status_row(iso, scope.country_name(iso), ctx, rec)
         # A finished manifest row outranks a matching process: the session that
         # finishes a pilot also publishes the page, so it is still alive then.
-        if r["manifest_status"] == "done" and r["qual"] == "running now":
+        if r["manifest_status"] in COMPLETED and r["qual"] == "running now":
             r["qual"], r["qcls"] = ("refreshed this cycle", "ok") if r["n_agents"] >= 7 \
                 else (f"refreshing, {r['n_agents']} of 7", "warn")
         meta = scope.country_meta(iso)
@@ -706,6 +706,7 @@ def standalone_page(rows, pilot_html="", cycle_start=""):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <title>Country status &mdash; AI cholera surveillance enhancement</title>
 <style>
  body {{ font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;

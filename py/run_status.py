@@ -210,7 +210,9 @@ def html(st):
         row("Runner uptime", mins(st["runner_elapsed_minutes"])),
     ])
     return f"""<!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <title>MOSAIC cholera run status (snapshot)</title>
 <style>
  body{{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
