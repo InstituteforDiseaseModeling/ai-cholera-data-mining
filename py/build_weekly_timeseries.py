@@ -3,7 +3,8 @@
 Build national-level weekly cholera time series for all 40 MOSAIC countries.
 
 Method:
-  - National rows only: Location == "AFR::{ISO}"
+  - National rows only: Location is one of scope.national_codes(ISO) - AFR::{ISO};
+    Somalia also EMR::SOM (JHU files it under WHO EMRO)
   - Seasonal template: Fourier K selected per country by BIC (K=1..floor(n_yrs/3))
       fitted to case-weighted mean of year-normalised weekly fractions
       * Built from national-level weekly observations only (sub-national used as fallback)
@@ -49,8 +50,7 @@ import scope  # noqa: E402  (per-country prefixes, pilot settings)
 BASE_DIR   = Path(__file__).parent.parent
 DATA_DIR   = BASE_DIR / "data"
 REF_DIR    = BASE_DIR / "reference"
-FIG_DIR    = BASE_DIR / "figures" / "dashboard" / "timeseries"
-FIG_DIR.mkdir(parents=True, exist_ok=True)
+FIG_DIR    = BASE_DIR / "figures" / "dashboard" / "timeseries"   # created when a plot is saved
 
 # Source colours — matches dashboard heatmap legend
 COLORS = {
@@ -71,8 +71,10 @@ SERIES_START = date(1970, 1, 1)
 # future observed/zero/fourier weeks into the series.
 SERIES_END = date.today()
 # Confidence ceiling for inferred_zero (explicit 0 without a source-documented absence,
-# incl. JHU annual zeros). Keeps the ordering documented_zero (>=0.8) > inferred_zero
-# (<=0.6) > assumed_zero (0.5), regardless of the source row's stated weight.
+# incl. JHU annual zeros), so an inferred zero never outranks assumed_zero's 0.5 by
+# much, whatever the source row states. documented_zero keeps its row's own weight,
+# which is NOT guaranteed higher (7,279 of 21,074 documented_zero weeks were below
+# 0.8 in 2026-12, 43 below 0.5).
 INFERRED_ZERO_MAX = 0.6
 
 # Aggregate-row skip threshold: if this fraction of weeks in a non-weekly row's
@@ -81,6 +83,14 @@ INFERRED_ZERO_MAX = 0.6
 # streams and cannot be reliably reconciled by subtraction; when weekly coverage
 # is sufficient, the aggregate row adds noise rather than signal.
 COVERAGE_THRESHOLD = 0.50
+
+# Presence rows (data/{ISO}/cholera_presence_ai.csv: cholera confirmed, count
+# unknown). A national row always vetoes inferred and assumed zeros in its span. A
+# sub-national row does too (cholera in a province is cholera in the country) when
+# it spans at most this many days; longer sub-national rows are period summaries
+# (TGO district incidence maps 2006-2017, "occasional cases in Luanda 1996-2006")
+# that do not place cases in any given week. None = every sub-national row.
+PRESENCE_SUBNATIONAL_MAX_DAYS = 366
 
 # Gap-filling: weeks with no source data between existing observations are labelled
 # assumed_zero only for periods this many weeks before the most recent observation.
@@ -92,9 +102,28 @@ ASSUMED_ZERO_LAG_WEEKS = 52
 # ---------------------------------------------------------------------------
 
 def parse_date(s):
-    if not s: return None
-    try:   return date.fromisoformat(s.strip())
-    except: return None
+    """ISO date, or None when blank or unreadable (callers report the row)."""
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s.strip())
+    except ValueError:
+        return None
+
+
+def _number(v):
+    """Finite non-negative float of a CSV cell; None when blank; ValueError otherwise."""
+    v = (v or "").strip()
+    if not v:
+        return None
+    x = float(v)
+    if not math.isfinite(x) or x < 0:
+        raise ValueError(v)
+    return x
+
+
+def _bad_row(iso, f, row, problem, action):
+    print(f"  {iso}: {f.parent.name}/{f.name} Index {row.get('Index', '?')}: {problem} - {action}")
 
 def week_monday(d):
     """Return the Monday of the ISO week containing d."""
@@ -235,7 +264,13 @@ def load_all_weekly_rows(iso, data_dir, national_only=False):
             continue
         with open(f, newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
-                if national_only and row.get("Location", "").strip() not in national:
+                loc = row.get("Location", "").strip()
+                # Another country's row filed here (ZAF JHU #55 is Zimbabwe's
+                # 2008 outbreak) must not shape this country's template or the
+                # regional pools.
+                if not scope.location_belongs(loc, iso):
+                    continue
+                if national_only and loc not in national:
                     continue
                 tl = parse_date(row.get("TL", ""))
                 tr = parse_date(row.get("TR", ""))
@@ -334,25 +369,38 @@ def load_national_rows(iso, src, data_dir):
                 continue
             tl = parse_date(row.get("TL", ""))
             tr = parse_date(row.get("TR", ""))
-            if not tl or not tr:
+            if not tl or not tr or tr < tl:
+                _bad_row(iso, f, row, f"dates {row.get('TL')!r}..{row.get('TR')!r}", "row skipped")
                 continue
             # Distinguish a blank sCh (no count reported → no information) from an
             # explicit 0 (a reported/documented zero). A blank must NOT be treated
             # as a zero observation.
-            raw_sch = (row.get("sCh", "") or "").strip()
-            has_count = raw_sch != ""
-            try:    sch = float(raw_sch) if has_count else 0.0
-            except: sch, has_count = 0.0, False
-            deaths_raw = row.get("deaths", "").strip()
-            try:    deaths = float(deaths_raw) if deaths_raw else None
-            except: deaths = None
+            try:
+                sch = _number(row.get("sCh"))
+            except ValueError:
+                _bad_row(iso, f, row, f"sCh {row.get('sCh')!r}", "row skipped")
+                continue
+            has_count = sch is not None
+            sch = sch if has_count else 0.0
+            deaths_raw = (row.get("deaths") or "").strip()
+            try:
+                deaths = _number(deaths_raw)
+            except ValueError:
+                _bad_row(iso, f, row, f"deaths {deaths_raw!r}", "deaths unknown")
+                deaths = None
             # Deaths above cases is impossible (6 JHU COD weekly rows in 2015-16,
             # e.g. 148 cases / 495 deaths - likely cumulative deaths). Treat the
             # deaths as missing rather than propagate them; the source is untouched.
             if deaths is not None and has_count and deaths > sch:
                 deaths = None
-            try:    conf = float(row.get("confidence_weight", "") or 0.9)
-            except: conf = 0.9
+            try:
+                conf = _number(row.get("confidence_weight"))
+            except ValueError:
+                conf = None
+            if conf is None or not 0 < conf <= 1:
+                _bad_row(iso, f, row, f"confidence_weight {row.get('confidence_weight')!r}",
+                         "row skipped")
+                continue
             # Evidence type for zero-rows, parsed from processing_notes. Only a
             # source-confirmed absence may be labelled documented_zero.
             #
@@ -377,12 +425,20 @@ def load_national_rows(iso, src, data_dir):
             elif "inferred_absence"   in note: evidence = "inferred"
             elif "surveillance_gap"   in note: evidence = "gap"
             else:                              evidence = "none"
-            raw_cch = (row.get("cCh", "") or "").strip()
-            try:    cch = float(raw_cch) if raw_cch else None
-            except: cch = None
+            # JHU's flags, from the converter's own "Primary: X, Phantom: Y"
+            # marker. An AI note quoting a JHU row's flags must not set them
+            # (7 AI notes say "Phantom: True"; BWA #81 lost its documented zeros).
+            jhu = re.search(r"primary: (true|false), phantom: (true|false)", note) \
+                if src.startswith("jhu") else None
+            try:
+                cch = _number(row.get("cCh"))
+            except ValueError:
+                _bad_row(iso, f, row, f"cCh {row.get('cCh')!r}", "cCh unknown")
+                cch = None
             rows.append({"tl": tl, "tr": tr, "sch": sch, "has_count": has_count,
                          "evidence": evidence, "deaths": deaths, "conf": conf,
-                         "primary": "primary: false" not in note,
+                         "primary": not (jhu and jhu.group(1) == "false"),
+                         "phantom": bool(jhu) and jhu.group(2) == "true",
                          # Used only by the pilot path (process_country_typed):
                          "cch": cch, "deaths_raw": deaths_raw,
                          "src_name": (row.get("source", "") or "").strip(),
@@ -395,6 +451,103 @@ def load_national_rows(iso, src, data_dir):
 def _midpoint_week(r):
     """ISO (year, week) containing the midpoint of a row's [TL, TR] span."""
     return (r["tl"] + (r["tr"] - r["tl"]) / 2).isocalendar()[:2]
+
+
+def _half_open_end(r):
+    """End of [TL, TR] as a half-open interval, so TR = TL + 1 daily rows chain
+    without overlapping."""
+    return max(r["tr"], r["tl"] + timedelta(days=1))
+
+
+def jhu_nonprimary_duplicate(r, jhu_primary):
+    """
+    True when r is a JHU "Primary: False" row that restates primary JHU rows.
+
+    JHU flags the reports it did not select for a place and period as
+    non-primary. Such a row is a duplicate when one primary JHU row covers at
+    least half of it and
+      - r is a multi-week total (span > 7 days), whatever the primary's span.
+        A shorter non-primary total inside a longer primary one is a restatement
+        of the same period, not finer evidence: ZAF's Jan-May 2002 row (28,000)
+        inside the primary 2002 annual (10,004; NDoH 16,394) made 2002 28,994,
+        and AGO's 2007-05-10..12-31 row carried the whole 2007 annual (18,422).
+      - or r is weekly or shorter and the primary row is of comparable span
+        (within 2x). A primary ANNUAL row does not make non-primary WEEKLY rows
+        duplicates: they are the only weekly detail.
+    """
+    if r["source"] != "JHU" or r["primary"]:
+        return False
+    span = max(r["span"], 1)
+    length = (_half_open_end(r) - r["tl"]).days
+    for p in jhu_primary:
+        overlap = (min(_half_open_end(p), _half_open_end(r)) - max(p["tl"], r["tl"])).days
+        if overlap < 0.5 * length:
+            continue
+        p_span = max(p["span"], 1)
+        if r["span"] > 7 or (p_span <= 2 * span and span <= 2 * p_span):
+            return True
+    return False
+
+
+def jhu_phantom_zero(r):
+    """
+    A JHU "Phantom: True" zero: the country was missing from a WHO annual
+    report, which is not a reported zero (convert_jhu_to_workflow.py notes it
+    "zero not verified"). Never a zero week at any level; positive phantom rows
+    are kept. 282 national rows; ERI 2016, ETH 2011 and SLE Nov-Dec 2011 zero
+    weeks contradicted presence evidence.
+    """
+    return r["phantom"] and r["sch"] == 0
+
+
+def tier1_zero(r):
+    """
+    Whether a weekly zero row may stand as an observed zero week. A WHO or JHU
+    weekly row is the source's own weekly report; an AI zero must be tagged
+    Documented_Absence. Other AI zeros (Inferred_Absence, untagged) take the
+    tier-3 inferred_zero path: 87 weekly Inferred_Absence rows were becoming
+    observed zeros, which MOSAIC reads as tier-1 data.
+    """
+    return r["source"] != "AI" or r["evidence"] == "documented"
+
+
+def load_presence(iso, data_dir):
+    """
+    Presence rows of this country that veto inferred and assumed zeros: every
+    national row, and sub-national rows spanning at most
+    PRESENCE_SUBNATIONAL_MAX_DAYS. A row with unreadable dates is skipped and
+    reported, never guessed.
+    """
+    f = data_dir / "cholera_presence_ai.csv"
+    if not f.exists():
+        return []
+    national = re.compile(scope.national_re(iso).pattern)
+    out = []
+    with open(f, newline="", encoding="utf-8") as fh:
+        for n, row in enumerate(csv.DictReader(fh), start=2):
+            loc = (row.get("Location") or "").strip()
+            if not scope.location_belongs(loc, iso):
+                continue
+            tl, tr = parse_date(row.get("TL", "")), parse_date(row.get("TR", ""))
+            if not tl or not tr or tr < tl:
+                print(f"  {iso}: presence row at line {n} skipped (dates {row.get('TL')!r}, "
+                      f"{row.get('TR')!r})")
+                continue
+            is_national = bool(national.match(loc))
+            if not is_national and PRESENCE_SUBNATIONAL_MAX_DAYS is not None \
+                    and (tr - tl).days > PRESENCE_SUBNATIONAL_MAX_DAYS:
+                continue
+            out.append({"tl": tl, "tr": tr, "location": loc})
+    return out
+
+
+def tier1_rank(e):
+    """
+    Rank of one source's observed value for a week. A positive count beats a
+    zero from a higher-priority source (finding #6: 111 weeks lost 2,212 cases,
+    e.g. NGA 2023-W25 WHO 0 vs JHU 26); otherwise WHO > JHU > AI.
+    """
+    return ((e["sch"] or 0) > 0, SOURCE_PRIORITY[e["source"]])
 
 
 def _sum_subweekly(rows):
@@ -410,7 +563,8 @@ def _sum_subweekly(rows):
     "TL = day, TR = next day" 24-hour convention chain without overlapping.
     Each row is credited to the ISO week holding its midpoint.
 
-    Returns {week_key: {"sch", "deaths", "conf"}} and the number dropped.
+    Returns {week_key: {"sch", "deaths", "conf", "days"}} and the number
+    dropped; "days" counts the calendar days of the week the rows cover.
     """
     by_span = {}
     for r in rows:
@@ -426,16 +580,40 @@ def _sum_subweekly(rows):
         kept.append(r)
         last_end = end
     dropped += len(rows) - len(by_span)
-    weeks = {}
+    weeks = defaultdict(list)
     for r in kept:
-        w = weeks.setdefault(_midpoint_week(r), {"sch": 0.0, "deaths": None, "confs": []})
-        w["sch"] += r["sch"]
-        if r["deaths"] is not None:
-            w["deaths"] = (w["deaths"] or 0.0) + r["deaths"]
-        w["confs"].append(r["conf"])
-    return ({k: {"sch": v["sch"], "deaths": v["deaths"],
-                 "conf": sum(v["confs"]) / len(v["confs"])} for k, v in weeks.items()},
+        weeks[_midpoint_week(r)].append(r)
+    return ({k: {"sch": sum(r["sch"] for r in rs), "deaths": sum_part_deaths(rs),
+                 "conf": sum(r["conf"] for r in rs) / len(rs),
+                 "days": _days_in_week(rs, k)} for k, rs in weeks.items()},
             dropped)
+
+
+def _days_in_week(rows, key):
+    """Calendar days of ISO week `key` that the rows' [TL, TR] spans cover."""
+    mon, sun = isoweek_bounds(*key)
+    days = set()
+    for r in rows:
+        d = max(r["tl"], mon)
+        while d <= min(r["tr"], sun):
+            days.add(d)
+            d += timedelta(days=1)
+    return len(days)
+
+
+def sum_part_deaths(parts):
+    """
+    Deaths of a count built from several parts (days of a week, districts of a
+    province, increments of a chain): their sum when every part with cases
+    reports deaths, else None. A sum over only the parts that report deaths
+    would be read as the total's deaths (AGO Bengo 2025-03-07: 30 cases from 5
+    districts, 2 deaths from 2 of them). Parts without cases need no deaths;
+    when no part reports deaths at all the deaths are unknown.
+    """
+    known = [p["deaths"] for p in parts if p["deaths"] is not None]
+    if not known or any(p["deaths"] is None and (p["sch"] or 0) > 0 for p in parts):
+        return None
+    return sum(known)
 
 
 def _place(r):
@@ -502,10 +680,14 @@ def _decumulate(rows):
         nb = dict(b)
         nb["tl"] = a["tr"] + timedelta(days=1)
         nb["sch"] = inc
+        nb["deaths"] = None
         if b["deaths"] is not None and a["deaths"] is not None:
-            nb["deaths"] = max(b["deaths"] - a["deaths"], 0.0)
-        else:
-            nb["deaths"] = None
+            d_inc = max(b["deaths"] - a["deaths"], 0.0)
+            # Deaths reaching the increment's cases were updated on another
+            # schedule than the cases (CMR JHU 2024-10-28..11-24: 32 more cases,
+            # 50 more deaths), so they are not this increment's deaths.
+            if d_inc < inc:
+                nb["deaths"] = d_inc
         nb["span"] = (nb["tr"] - nb["tl"]).days
         # Rank by how specific the original statement was, not the derived
         # increment: CMR 1983's AI annual (4,534) became a May-Dec increment and
@@ -517,7 +699,7 @@ def _decumulate(rows):
     return out
 
 
-def process_country(iso, template_info, diag=None, zero_coverage=True):
+def process_country(iso, template_info, diag=None, presence=None):
     """
     Build the national weekly time series dict for one country.
     Returns dict: {(iso_year, iso_week): entry_dict}
@@ -530,6 +712,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
       1. observed      weekly rows (6-7 day span), or the SUM of a source's
                        sub-weekly rows in that week; a source's own weekly row
                        beats its daily sum; across sources, WHO > JHU > AI.
+                       A zero is observed only if tier1_zero() accepts it and
+                       its rows cover at least 6 days of the week.
       2. aggregates    multi-week rows, shortest span first (a month before a
                        year before a decade). Positive rows distribute only the
                        RESIDUAL - their total minus what finer evidence already
@@ -537,7 +721,9 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                        nested or cumulative rows cannot inflate the series.
                        A positive row whose span is >= COVERAGE_THRESHOLD
                        observed is skipped. Documented zeros fill empty weeks.
-      3. inferred_zero weakest; fills only weeks nothing else reached.
+      3. inferred_zero weakest; fills only weeks nothing else reached (zero
+                       rows without a documented absence, incl. weekly AI zeros
+                       tier1_zero() rejects).
 
     The previous version ranked by source first, so a JHU annual total spread by
     the Fourier template overrode AI weekly observations of the same weeks, and
@@ -547,6 +733,11 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     Method labels are unchanged ("observed", "documented_zero", "fourier_*",
     "inferred_zero", "assumed_zero"); MOSAIC-pkg's process_AI_cholera_data()
     filters on them.
+
+    presence (national builds; load_presence): no inferred_zero or assumed_zero
+    week is emitted where a presence row says cholera was there - the week is
+    left absent. Zero weeks from documented or observed rows keep their value
+    (py/validate_weekly_series.py counts them as INFO for the data lane).
     """
     if diag is None:
         diag = {}
@@ -555,7 +746,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     template, tmpl_method = template_info
     d = DATA_DIR / iso
     merged = {}   # {(year, week): entry}
-    diag.update(subweekly_dropped=0, residual_skipped=0, coverage_skipped=0)
+    diag.update(subweekly_dropped=0, residual_skipped=0, coverage_skipped=0,
+                partial_zero_weeks=0)
 
     rows = []
     for src_name, src_label in [("who", "WHO"), ("jhu", "JHU"), ("ai", "AI")]:
@@ -566,30 +758,14 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             r["span"] = (r["tr"] - r["tl"]).days
             rows.append(r)
 
-    # JHU marks duplicate reports it did not select as "Primary: False". Where a
-    # primary JHU row covers the same period, the non-primary one is a restated
-    # duplicate: AGO's non-primary 2007-05-10..12-31 row carries the full 2007
-    # annual total (18,422) and, being finer than the annual row, doubled 2007.
-    # Only a primary row of comparable span (within 2x) covering at least half
-    # of the non-primary row makes it a duplicate; a primary ANNUAL row does not
-    # make non-primary WEEKLY rows duplicates - they are the only weekly detail.
+    # JHU non-primary rows restating primary JHU rows (jhu_nonprimary_duplicate).
     jhu_primary = [r for r in rows if r["source"] == "JHU" and r["primary"]]
-
-    def _end(x):   # half-open end, so TR = TL + 1 daily rows chain without overlap
-        return max(x["tr"], x["tl"] + timedelta(days=1))
-
-    def _dup_of_primary(r):
-        span = max(r["span"], 1)
-        for p in jhu_primary:
-            ov = (min(_end(p), _end(r)) - max(p["tl"], r["tl"])).days
-            if ov >= 0.5 * (_end(r) - r["tl"]).days and max(p["span"], 1) <= 2 * span \
-                    and span <= 2 * max(p["span"], 1):
-                return True
-        return False
     n_before = len(rows)
-    rows = [r for r in rows if not (r["source"] == "JHU" and not r["primary"]
-                                    and _dup_of_primary(r))]
+    rows = [r for r in rows if not jhu_nonprimary_duplicate(r, jhu_primary)]
     diag["jhu_nonprimary_dropped"] = n_before - len(rows)
+    n_before = len(rows)
+    rows = [r for r in rows if not jhu_phantom_zero(r)]
+    diag["phantom_zero_dropped"] = n_before - len(rows)
 
     def entry(key, sch, deaths, source, conf, method, origin=None, chain=None):
         # _origin = the [TL, TR] span of the row that filled this week; Tier 2
@@ -604,7 +780,7 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     candidates = defaultdict(dict)   # key -> {source: entry}
     for label in ("WHO", "JHU", "AI"):
         src_rows = [r for r in rows if r["source"] == label]
-        for r in (r for r in src_rows if 6 <= r["span"] <= 7):
+        for r in (r for r in src_rows if 6 <= r["span"] <= 7 and (r["sch"] > 0 or tier1_zero(r))):
             # Key a weekly row by the ISO week holding its midpoint, as
             # _sum_subweekly does for sub-weekly rows. Keying by TL put every
             # Sunday-Saturday reporting week (about 5,800 sub-national and
@@ -615,25 +791,34 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             if prev is None or prev.get("_daily") or r["sch"] > prev["sch"]:
                 candidates[key][label] = entry(key, r["sch"], r["deaths"], label,
                                                r["conf"], "observed")
-        sums, dropped = _sum_subweekly([r for r in src_rows if r["span"] < 6])
+        sums, dropped = _sum_subweekly([r for r in src_rows if r["span"] < 6
+                                        and (r["sch"] > 0 or tier1_zero(r))])
         diag["subweekly_dropped"] += dropped
         for key, v in sums.items():
-            if label in candidates[key]:
+            if label in candidates.get(key, ()):
                 continue   # the source's own weekly row beats its daily sum
+            if v["sch"] == 0 and v["days"] < 6:
+                # Zero rows covering part of a week do not make it a zero week
+                # (one quiet day is not a quiet week); seven daily zeros do.
+                diag["partial_zero_weeks"] += 1
+                continue
             e = entry(key, v["sch"], v["deaths"], label, v["conf"], "observed")
             e["_daily"] = True
             candidates[key][label] = e
     for key, by_src in candidates.items():
-        best = max(by_src.values(), key=lambda e: SOURCE_PRIORITY[e["source"]])
+        best = max(by_src.values(), key=tier1_rank)
         best.pop("_daily", None)
         merged[key] = best
-    observed_keys = set(merged)
-    # zero_coverage=False (sub-national builds): an observed ZERO week stays in the
-    # series but does not count as coverage, so a zero-filled weekly table cannot
-    # make the engine skip a positive total for the same unit. The national
-    # series keeps the default.
-    coverage_keys = observed_keys if zero_coverage else \
-        {k for k in observed_keys if (merged[k]["sch"] or 0) > 0}
+
+    def zero_evidence(e):
+        # A reported or documented zero week. It never makes a positive total
+        # skip (coverage) or shrink (taken); the total's residual goes to the
+        # empty weeks of its span. It is not overwritten: letting totals take
+        # zero weeks when no empty week was left put +13,000 cases into weekly
+        # zero reports, moving 49 country-years away from WHO's annual (UGA
+        # 2018 2,860 -> 6,728, WHO 4,440). An inferred_zero week claimed by a
+        # positive total whose count finer rows used up is not zero evidence.
+        return (e["sch"] or 0) == 0 and e["method"] in ("observed", "documented_zero")
 
     # ── Tier 2: aggregates, finest span first ───────────────────────────────
     def agg_order(r):
@@ -664,7 +849,10 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                                         "documented_zero", (r["tl"], r["tr"]))
             continue
 
-        covered = sum(1 for k in weeks if k in coverage_keys) / len(weeks)
+        # Coverage counts positive observed weeks only: a zero-filled weekly
+        # table must not make the engine skip a positive total.
+        covered = sum(1 for k in weeks if k in merged and merged[k]["method"] == "observed"
+                      and (merged[k]["sch"] or 0) > 0) / len(weeks)
         if covered >= COVERAGE_THRESHOLD:
             diag["coverage_skipped"] += 1
             continue
@@ -688,11 +876,11 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                 chain = [k for k in in_span if merged[k]["method"].startswith("fourier")
                          and same_chain(merged[k].get("_chain"))]
                 if chain:
+                    part = {"sch": r["sch"] / len(chain),
+                            "deaths": None if r["deaths"] is None else r["deaths"] / len(chain)}
                     for k in chain:
-                        merged[k]["sch"] += r["sch"] / len(chain)
-                        if r["deaths"] is not None:
-                            merged[k]["deaths"] = (merged[k]["deaths"] or 0.0) + r["deaths"] / len(chain)
-                    diag["increments_merged"] = diag.get("increments_merged", 0) + 1
+                        merged[k]["deaths"] = sum_part_deaths([merged[k], part])
+                        merged[k]["sch"] += part["sch"]
                     continue
             diag["residual_skipped"] += 1
             continue
@@ -704,7 +892,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
         nested = [k for k in weeks if k in merged
                   and merged[k]["_origin"][0] >= r["tl"] - tol
                   and merged[k]["_origin"][1] <= r["tr"] + tol]
-        taken = {k for k in in_span if k in merged and k not in nested}
+        taken = {k for k in in_span if k in merged and k not in nested
+                 and not zero_evidence(merged[k])}
         # Weeks taken by rows reaching outside this span keep their values, and
         # this row keeps only its seasonal share of the weeks NOT taken. Weeks
         # filled by rows nested inside the span are parts of this total, so they
@@ -726,8 +915,9 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
         if amount <= 1e-6 * max(r["sch"], 1.0):
             # Finer evidence already accounts for this total, so the row asserts
             # the rest of its span is empty. Claim those weeks as inferred_zero
-            # so a lower-confidence row for the same span cannot override it
-            # (MOSAIC-pkg treats inferred_zero weeks as missing, not as zeros).
+            # so a lower-confidence row for the same span cannot override it.
+            # MOSAIC has kept inferred_zero as tier-3 imputed zeros since v1.0.1
+            # (dropped only within 28 days of a positive week); do not rename.
             diag["residual_skipped"] += 1
             for key in eligible:
                 merged[key] = entry(key, 0.0, 0.0, r["source"],
@@ -736,7 +926,14 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             continue
         d_res = None
         if r["deaths"] is not None:
+            # The residual's deaths are the total's share less the deaths finer
+            # rows placed, but never more than the residual cases at the total's
+            # own CFR. Finer rows often carry cases without deaths, and
+            # subtracting only their (absent) deaths left the whole death count on
+            # a small case residual: 261 fourier weeks at 100% CFR, TCD 1991 899
+            # cases / 899 deaths against AI observed weeks of 12,136 / 163.
             d_res = max(r["deaths"] * share - sum(merged[k]["deaths"] or 0.0 for k in nested), 0.0)
+            d_res = min(d_res, amount * r["deaths"] / r["sch"])
         residual = amount
         w_elig = tmpl(eligible)
 
@@ -758,12 +955,18 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
 
     # ── Tier 3: inferred zeros ──────────────────────────────────────────────
     # An explicit 0 without a source-confirmed absence (inferred, surveillance
-    # gap or untagged, incl. JHU annual zeros) only fills what nothing else did.
-    inferred = [r for r in rows if r["span"] > 7 and r["sch"] == 0
-                and r["evidence"] != "documented"]
+    # gap or untagged, incl. JHU annual zeros, and weekly AI zeros failing
+    # tier1_zero) only fills what nothing else did.
+    inferred = [r for r in rows if r["sch"] == 0 and
+                (r["span"] >= 5 and not tier1_zero(r) if r["span"] <= 7
+                 else r["evidence"] != "documented")]
     for r in sorted(inferred, key=agg_order):
-        wks = weeks_in_range(r["tl"], r["tr"])
-        for key in [k for k in wks if isoweek_bounds(*k)[0] >= r["tl"]] or wks:
+        if r["span"] <= 7:
+            wks = [_midpoint_week(r)]   # keyed like a tier-1 weekly row
+        else:
+            wks = weeks_in_range(r["tl"], r["tr"])
+            wks = [k for k in wks if isoweek_bounds(*k)[0] >= r["tl"]] or wks
+        for key in wks:
             if key not in merged:
                 merged[key] = entry(key, 0.0, 0.0, r["source"],
                                     min(r["conf"], INFERRED_ZERO_MAX), "inferred_zero",
@@ -804,6 +1007,15 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                 }
             current += timedelta(weeks=1)
 
+    # ── Presence evidence (national builds) ─────────────────────────────────
+    diag["presence_zero_dropped"] = 0
+    for key in sorted(merged) if presence else ():
+        e = merged[key]
+        if e["method"] in ("inferred_zero", "assumed_zero") and any(
+                p["tl"] <= e["sunday"] and p["tr"] >= e["monday"] for p in presence):
+            del merged[key]
+            diag["presence_zero_dropped"] += 1
+
     return merged
 
 # ---------------------------------------------------------------------------
@@ -830,7 +1042,6 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
 #     claimed week, and every total listed in cholera_period_totals_{ISO}.csv.
 
 COUNT_BASIS_DIR  = REF_DIR / "count_basis"
-COUNT_BASIS_COLS = ["source_key", "year_from", "year_to", "field", "basis", "status", "evidence"]
 VALID_BASIS      = {"suspected", "confirmed", "age", "mixed", "unknown"}
 VALID_STATUS     = {"verified", "inferred", "provisional"}
 # Optional column. "national" (default when blank or absent) or a count of part
@@ -931,7 +1142,7 @@ def _typed_observed(rows, value_key, merged, diag):
             e["_daily"] = True
             candidates[key][label] = e
     for key, by_src in candidates.items():
-        best = max(by_src.values(), key=lambda e: SOURCE_PRIORITY[e["source"]])
+        best = max(by_src.values(), key=tier1_rank)
         best.pop("_daily", None)
         merged[key] = best
 
@@ -954,7 +1165,12 @@ def _typed_periods(rows, value_key, series_name, merged, claim, periods):
         in_span = [k for k in weeks if isoweek_bounds(*k)[0] >= r["tl"]] or weeks
         observed_in_span = sum(merged[k]["sch"] for k in in_span
                                if k in merged and merged[k]["method"] == "observed")
-        eligible = [k for k in in_span if k not in merged] if claim else []
+        # Only weeks inside the series window, so the total sits on the first
+        # week that survives the clip (NPL's 1969-70 total of 226 was dropped
+        # with its 1969 week, leaving 1970-W01 undistributed without a total).
+        lo, hi = week_monday(SERIES_START), week_monday(SERIES_END)
+        eligible = [k for k in in_span if k not in merged
+                    and lo <= isoweek_bounds(*k)[0] <= hi] if claim else []
         for j, k in enumerate(eligible):
             mon, sun = isoweek_bounds(*k)
             merged[k] = {"sch": None, "deaths": None, "source": r["source"],
@@ -1002,16 +1218,9 @@ def process_country_typed(iso, diag):
 
     # Same JHU non-primary de-duplication as the 40-country path.
     jhu_primary = [r for r in rows if r["source"] == "JHU" and r["primary"]]
-    def _end(x):
-        return max(x["tr"], x["tl"] + timedelta(days=1))
-    def _dup(r):
-        span = max(r["span"], 1)
-        return any((min(_end(p), _end(r)) - max(p["tl"], r["tl"])).days >= 0.5 * (_end(r) - r["tl"]).days
-                   and max(p["span"], 1) <= 2 * span and span <= 2 * max(p["span"], 1)
-                   for p in jhu_primary)
     kept = []
     for r in rows:
-        if r["source"] == "JHU" and not r["primary"] and _dup(r):
+        if jhu_nonprimary_duplicate(r, jhu_primary):
             hold(r, "sCh", r["sch"] if r["has_count"] else "", "JHU non-primary duplicate of a primary row")
             diag["jhu_nonprimary_dropped"] += 1
         else:
@@ -1373,6 +1582,7 @@ def plot_weekly_series(iso, series, country_name, template_method):
     )
 
     fig.tight_layout()
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
     out = FIG_DIR / f"cholera_timeseries_{iso}.png"
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -1450,7 +1660,8 @@ def main(argv=None):
             continue
 
         diag = {}
-        series = process_country(iso, template_info, diag)
+        presence = None if _is_typed(iso) else load_presence(iso, d)
+        series = process_country(iso, template_info, diag, presence=presence)
         if diag.get("typed"):
             csv_path = write_typed_outputs(iso, series, diag, out_dir)
             csvs.append(csv_path)
@@ -1472,7 +1683,10 @@ def main(argv=None):
                       f"{', '.join(prov[-5:])}")
             continue
         if not series:
-            print(f"  {iso}: no data")
+            # A header-only file, so a stale series from an earlier build cannot
+            # survive for MOSAIC to read.
+            csvs.append(write_weekly_csv(iso, series, out_dir))
+            print(f"  {iso}: no data (header-only CSV written)")
             continue
 
         n_weeks  = len(series)
@@ -1494,7 +1708,8 @@ def main(argv=None):
               f"[template: {tmpl_meth}]  (sub-weekly dropped {diag['subweekly_dropped']}, "
               f"aggregates skipped: residual {diag['residual_skipped']}, "
               f"coverage {diag['coverage_skipped']}; JHU non-primary dropped "
-              f"{diag['jhu_nonprimary_dropped']})")
+              f"{diag['jhu_nonprimary_dropped']}; presence: {diag['presence_zero_dropped']} "
+              f"inferred/assumed zeros left out)")
 
     print(f"\nDone.  {len(csvs)} CSVs and {len(plots)} plots written.")
     print(f"  CSVs:  {out_dir or 'data'}/{{ISO}}/cholera_weekly_{{ISO}}.csv")

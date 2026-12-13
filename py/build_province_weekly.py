@@ -62,7 +62,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_weekly_timeseries as btw  # noqa: E402
-import scope  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -129,6 +128,13 @@ UNALLOC_COLS = ["iso_code", "source_database", "Index", "Location", "TL", "TR", 
 # ---------------------------------------------------------------------------
 # Reference tables
 # ---------------------------------------------------------------------------
+
+def series_path(out_root, iso, name):
+    """data/{ISO}/`name` as this run sees it: the --out-dir copy when the run built one
+    (a staged build reconciles against its own series), else the committed file."""
+    p = Path(out_root) / iso / name
+    return p if p.exists() else DATA_DIR / iso / name
+
 
 def load_units(path=UNITS_CSV):
     units = defaultdict(dict)   # iso -> adm1_name -> row
@@ -241,7 +247,7 @@ def drop_contradicted_zeros(rows):
     the same unit falls in that week: a zero-filled weekly table (NGA 2018 LGA
     tables, 99% zeros) otherwise beats a positive daily sum in its week. Zeros
     inside a longer positive total are kept (they are genuine zero weeks); the
-    engine runs with zero_coverage=False so they cannot suppress that total.
+    engine never counts a zero week as coverage, so they cannot suppress that total.
     """
     pos = [r for r in rows if r["sch"] > 0 and _span(r) <= 7]
     keep, n = [], 0
@@ -375,7 +381,8 @@ def load_country_rows(iso):
             continue
         btw.scope.national_codes = lambda _iso, _l=sorted(locs): _l
         try:
-            rows = btw.load_national_rows(iso, src, d)
+            rows = [r for r in btw.load_national_rows(iso, src, d)
+                    if not btw.jhu_phantom_zero(r)]
         finally:
             btw.scope.national_codes = orig
         for r in rows:
@@ -482,13 +489,15 @@ def build_rollups(part_rows, containment=None):
         docs.append((label, sidx, tl, tr, keep))
 
     def make(label, sidx, tl, tr, keep):
-        deaths = [r["deaths"] for r in keep if r["deaths"] is not None]
         return {
             "tl": tl, "tr": tr, "sch": sum(r["sch"] for r in keep), "has_count": True,
             "evidence": "documented" if all(r["evidence"] == "documented" for r in keep) else "none",
-            "deaths": sum(deaths) if deaths else None,
+            # unknown unless every part with cases reports deaths (finding #10:
+            # AGO Bengo 2025-03-07, 30 cases from 5 parts, 2 deaths from 2)
+            "deaths": btw.sum_part_deaths(keep),
             "conf": sum(r["conf"] for r in keep) / len(keep),
             "primary": all(r["primary"] for r in keep),
+            "phantom": False,   # phantom zero parts are dropped on load
             "cch": None, "deaths_raw": "", "src_name": keep[0]["src_name"],
             "src_index": sidx, "row_index": "",
             # place key from the part set: the engine chains cumulative reports
@@ -518,9 +527,8 @@ def build_rollups(part_rows, containment=None):
                 nested = any(_contains(containment, a, b) or _contains(containment, b, a)
                              for a in m["locs"] for b in r["locs"])
                 if not shared and not nested:
+                    m["deaths"] = btw.sum_part_deaths([m, r])
                     m["sch"] += r["sch"]
-                    if r["deaths"] is not None:
-                        m["deaths"] = (m["deaths"] or 0.0) + r["deaths"]
                     m["locs"] = m["locs"] | r["locs"]
                     m["n_parts"] = len(m["locs"])
                     m["location"] = "ROLLUP::" + "|".join(sorted({"/".join(_segs(l)) for l in m["locs"]}))
@@ -600,7 +608,7 @@ def net_of_children_elsewhere(resolved, depth=3):
     adjusted = 0
     out = []
     for x in resolved:
-        r, parts, unit, level = x[0], x[1], x[2], x[3]
+        r, parts, unit = x[0], x[1], x[2]
         if unit is None or len(parts) != depth or r["sch"] <= 0:
             out.append(x)
             continue
@@ -617,8 +625,10 @@ def net_of_children_elsewhere(resolved, depth=3):
         if r["sch"] - sub <= 0:
             continue
         d = r["deaths"]
-        dk = sum(y[0]["deaths"] or 0.0 for y in kids)
-        r = dict(r, sch=r["sch"] - sub, deaths=None if d is None else max(d - dk, 0.0))
+        # the districts' deaths are unknown if one with cases reports none
+        dk = btw.sum_part_deaths([y[0] for y in kids]) if sub > 0 else 0.0
+        r = dict(r, sch=r["sch"] - sub,
+                 deaths=None if d is None or dk is None else max(d - dk, 0.0))
         out.append((r,) + tuple(x[1:]))
     return out, adjusted
 
@@ -646,7 +656,7 @@ def run_engine(iso, rows, template_info):
     btw.load_national_rows = lambda _iso, src, _d: [dict(r) for r in by_src.get(src, [])]
     try:
         diag = {}
-        series = btw.process_country(iso, template_info, diag, zero_coverage=False)
+        series = btw.process_country(iso, template_info, diag)
     finally:
         btw.load_national_rows = orig
     return {k: v for k, v in series.items() if v["method"] != "assumed_zero"}, diag
@@ -804,7 +814,7 @@ def write_outputs(iso, out, units, unalloc, long_rows, out_root):
 
     # Reconciliation against the national weekly series (never used to rescale).
     nat = {}
-    nat_csv = DATA_DIR / iso / f"cholera_weekly_{iso}.csv"
+    nat_csv = series_path(out_root, iso, f"cholera_weekly_{iso}.csv")
     if nat_csv.exists():
         with open(nat_csv, newline="", encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
@@ -813,7 +823,7 @@ def write_outputs(iso, out, units, unalloc, long_rows, out_root):
     for unit, series in out.items():
         for k, e in series.items():
             if e["method"] == "inferred_zero":
-                continue   # MOSAIC reads inferred_zero as missing
+                continue   # imputed, not reported: not a province reporting that week
             a = agg[k]
             a[0] += e["sch"] or 0.0
             a[1] += 1

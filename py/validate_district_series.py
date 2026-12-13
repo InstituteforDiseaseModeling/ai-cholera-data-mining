@@ -13,7 +13,7 @@ Usage: python py/validate_district_series.py [ISO ...]
 import csv
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -34,12 +34,11 @@ def main():
     al2 = bdw.load_aliases(bdw.SUB_DIR / "adm2_aliases.csv")
     adm1 = bpw.load_units(bdw.SUB_DIR / "adm1_units.csv")
     targets = [a.upper() for a in sys.argv[1:]] or sorted(units)
+    unknown = [i for i in targets if i not in units]
+    if unknown:
+        raise SystemExit(f"no districts in adm2_units.csv for {unknown}")
 
     for iso in targets:
-        if iso in bdw.EXCLUDE:
-            if (BASE / "data" / iso / f"cholera_adm2_weekly_{iso}.csv").exists():
-                errors.append(f"{iso}: district series exists for an excluded country")
-            continue
         codes = Counter(u["adm2_code"] for u in units[iso].values() if u["adm2_code"])
         for c, n in codes.items():
             if n > 1:
@@ -71,8 +70,6 @@ def main():
 
     # every district string in the data has an alias row
     for iso in targets:
-        if iso in bdw.EXCLUDE or iso not in units:
-            continue
         missing = set()
         for src in ("jhu", "jhu_archive", "who", "ai"):
             f = BASE / "data" / iso / f"cholera_data_{src}.csv"
@@ -105,7 +102,7 @@ def main():
 
     for iso in targets:
         p = BASE / "data" / iso / f"cholera_adm2_weekly_{iso}.csv"
-        if iso in bdw.EXCLUDE or not p.exists():
+        if not p.exists():
             continue
         keys = Counter()
         for r in csv.DictReader(open(p, newline="", encoding="utf-8")):
