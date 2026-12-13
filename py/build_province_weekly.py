@@ -241,7 +241,7 @@ def drop_contradicted_zeros(rows):
     the same unit falls in that week: a zero-filled weekly table (NGA 2018 LGA
     tables, 99% zeros) otherwise beats a positive daily sum in its week. Zeros
     inside a longer positive total are kept (they are genuine zero weeks); the
-    engine runs with zero_coverage=False so they cannot suppress that total.
+    engine never counts a zero week as coverage, so they cannot suppress that total.
     """
     pos = [r for r in rows if r["sch"] > 0 and _span(r) <= 7]
     keep, n = [], 0
@@ -648,7 +648,7 @@ def run_engine(iso, rows, template_info):
     btw.load_national_rows = lambda _iso, src, _d: [dict(r) for r in by_src.get(src, [])]
     try:
         diag = {}
-        series = btw.process_country(iso, template_info, diag, zero_coverage=False)
+        series = btw.process_country(iso, template_info, diag)
     finally:
         btw.load_national_rows = orig
     return {k: v for k, v in series.items() if v["method"] != "assumed_zero"}, diag

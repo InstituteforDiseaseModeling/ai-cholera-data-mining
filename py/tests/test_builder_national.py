@@ -244,3 +244,34 @@ def test_tier1_positive_count_beats_higher_priority_zero(b):
     assert (s[(2023, 25)]["sch"], s[(2023, 25)]["source"]) == (26, "JHU")
     # between two positives source priority still decides
     assert (s[(2023, 26)]["sch"], s[(2023, 26)]["source"]) == (201, "WHO")
+
+
+def test_zero_weeks_never_skip_or_shrink_a_positive_total(b):
+    # MOZ Cabo Delgado-style: a documented zero reaching outside a positive
+    # annual must not shrink it, and weekly zero reports must not count as
+    # coverage that skips it.
+    write(b.test_data, "ai", [row("2024-10-14", "2025-07-20", sch=0, deaths=0,
+                                  notes="Evidence type: Documented_Absence from MoH bulletin.")])
+    write(b.test_data, "jhu", [row("2025-01-01", "2025-12-31", sch=100, notes=JHU_PRIMARY)])
+    write(b.test_data, "who", [row(f"2023-{m:02d}-{d:02d}", f"2023-{m:02d}-{d + 6:02d}", sch=0)
+                               for m in range(1, 13) for d in (2, 9, 16)])
+    write(b.test_data, "jhu", [row("2025-01-01", "2025-12-31", sch=100, notes=JHU_PRIMARY),
+                               row("2023-01-01", "2023-12-31", sch=60, notes=JHU_PRIMARY)])
+    s, diag = build(b)
+    fou25 = [e for e in s.values() if date(2024, 12, 31) < e["monday"] <= date(2025, 12, 31)
+             and e["method"].startswith("fourier")]
+    assert sum(e["sch"] for e in fou25) == pytest.approx(100)          # not shrunk
+    assert all(e["monday"] > date(2025, 7, 20) for e in fou25)          # empty weeks first
+    assert diag["coverage_skipped"] == 0
+    assert year_total(s, 2023) + (s.get((2024, 1), {}).get("sch") or 0) == pytest.approx(60)
+
+
+def test_weekly_zero_reports_are_not_overwritten_by_a_coarser_total(b):
+    # UGA 2018: an aggregate's residual must not land on weekly zero reports
+    mondays = [date.fromisocalendar(2023, w, 1) for w in range(1, 53)]
+    write(b.test_data, "who", [row(m.isoformat(), date.fromordinal(m.toordinal() + 6).isoformat(),
+                                   sch=0) for m in mondays])
+    write(b.test_data, "ai", [row("2023-03-01", "2023-03-31", sch=40)])
+    s, diag = build(b)
+    assert all(e["sch"] == 0 and e["method"] == "observed" for k, e in s.items() if k[0] == 2023)
+    assert diag["residual_skipped"] == 1

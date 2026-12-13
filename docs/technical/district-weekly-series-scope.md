@@ -101,9 +101,10 @@ outputs, then re-verified the fixes. It led to fixes for:
   as when a situation report lists more districts as an outbreak spreads (MWI
   2023).
 - **Zero-filled weekly tables erasing cases.** Weekly zeros give way to same-week
-  positive reports. The engine runs with `zero_coverage=False` for sub-national
-  builds, so zero weeks no longer make it skip a total; the national default is
-  unchanged. `source_zero_exclusions.csv` drops the zeros of the NGA UNICEF LGA
+  positive reports. The engine never counts a zero week as coverage or lets it
+  shrink a positive total (national and sub-national builds alike, since
+  2026-12); the total's residual goes to the empty weeks of its span.
+  `source_zero_exclusions.csv` drops the zeros of the NGA UNICEF LGA
   tables (UID 5116/21443, 98.9% zeros, duplicated).
 - **Sibling health districts dropped.** A district row reported beside same-depth
   siblings that it does not contain, and that is smaller than their sum, is

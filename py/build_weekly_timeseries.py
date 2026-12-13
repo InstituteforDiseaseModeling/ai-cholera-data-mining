@@ -620,7 +620,7 @@ def _decumulate(rows):
     return out
 
 
-def process_country(iso, template_info, diag=None, zero_coverage=True):
+def process_country(iso, template_info, diag=None):
     """
     Build the national weekly time series dict for one country.
     Returns dict: {(iso_year, iso_week): entry_dict}
@@ -725,13 +725,16 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
         best = max(by_src.values(), key=tier1_rank)
         best.pop("_daily", None)
         merged[key] = best
-    observed_keys = set(merged)
-    # zero_coverage=False (sub-national builds): an observed ZERO week stays in the
-    # series but does not count as coverage, so a zero-filled weekly table cannot
-    # make the engine skip a positive total for the same unit. The national
-    # series keeps the default.
-    coverage_keys = observed_keys if zero_coverage else \
-        {k for k in observed_keys if (merged[k]["sch"] or 0) > 0}
+
+    def zero_evidence(e):
+        # A reported or documented zero week. It never makes a positive total
+        # skip (coverage) or shrink (taken); the total's residual goes to the
+        # empty weeks of its span. It is not overwritten: letting totals take
+        # zero weeks when no empty week was left put +13,000 cases into weekly
+        # zero reports, moving 49 country-years away from WHO's annual (UGA
+        # 2018 2,860 -> 6,728, WHO 4,440). An inferred_zero week claimed by a
+        # positive total whose count finer rows used up is not zero evidence.
+        return (e["sch"] or 0) == 0 and e["method"] in ("observed", "documented_zero")
 
     # ── Tier 2: aggregates, finest span first ───────────────────────────────
     def agg_order(r):
@@ -762,7 +765,10 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                                         "documented_zero", (r["tl"], r["tr"]))
             continue
 
-        covered = sum(1 for k in weeks if k in coverage_keys) / len(weeks)
+        # Coverage counts positive observed weeks only: a zero-filled weekly
+        # table must not make the engine skip a positive total.
+        covered = sum(1 for k in weeks if k in merged and merged[k]["method"] == "observed"
+                      and (merged[k]["sch"] or 0) > 0) / len(weeks)
         if covered >= COVERAGE_THRESHOLD:
             diag["coverage_skipped"] += 1
             continue
@@ -791,7 +797,6 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                     for k in chain:
                         merged[k]["deaths"] = sum_part_deaths([merged[k], part])
                         merged[k]["sch"] += part["sch"]
-                    diag["increments_merged"] = diag.get("increments_merged", 0) + 1
                     continue
             diag["residual_skipped"] += 1
             continue
@@ -803,7 +808,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
         nested = [k for k in weeks if k in merged
                   and merged[k]["_origin"][0] >= r["tl"] - tol
                   and merged[k]["_origin"][1] <= r["tr"] + tol]
-        taken = {k for k in in_span if k in merged and k not in nested}
+        taken = {k for k in in_span if k in merged and k not in nested
+                 and not zero_evidence(merged[k])}
         # Weeks taken by rows reaching outside this span keep their values, and
         # this row keeps only its seasonal share of the weeks NOT taken. Weeks
         # filled by rows nested inside the span are parts of this total, so they
