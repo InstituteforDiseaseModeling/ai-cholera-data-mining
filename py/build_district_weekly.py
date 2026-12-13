@@ -25,13 +25,9 @@ and the national evidence ladder.
   Spreading  A multi-week total is spread in proportion to its province's weekly
              series (method fourier_province_curve) wherever that series has
              cases in the total's span, and along the seasonal template below
-             only where it has none. Then, in every week the province series
-             has, the districts' spread weeks together are capped at the
-             province's cases less what its districts reported that week, so
-             districts do not exceed their province; the cut is recorded in the
-             reconciliation file (capped_sCh, capped_deaths). A residual for
-             which the province's curve leaves no week is listed in the
-             unallocated file (status unplaced), not placed.
+             only where it has none. A residual for which the province's curve
+             leaves no week is listed in the unallocated file (status
+             unplaced), not placed.
   Seasonal   The district's own Fourier template where it has >= MIN_YEARS
   template   outbreak-years of weekly data; else its province's (from the
              province series' observed weeks, same rule); else the national one.
@@ -85,8 +81,7 @@ WEEKLY_COLS = ["iso_code", "adm1_name", "adm2_name", "adm2_code", "year", "iso_w
                "week_start", "week_end", "sCh", "deaths", "source", "confidence_weight",
                "disaggregation_method", "evidence", "template", "source_span_days"]
 RECON_COLS = ["iso_code", "adm1_name", "year", "iso_week", "week_start", "province_sCh",
-              "province_method", "districts_sCh", "districts_reporting", "ratio",
-              "capped_sCh", "capped_deaths"]
+              "province_method", "districts_sCh", "districts_reporting", "ratio"]
 UNALLOC_COLS = ["iso_code", "source_database", "Index", "Location", "TL", "TR", "sCh",
                 "deaths", "adm1_name", "status", "reason"]
 SEP = "||"   # unit key: adm1_name || adm2_name
@@ -293,48 +288,6 @@ def province_weeks(iso):
                 if r["sCh"] not in ("", None):
                     out[r["adm1_name"]][(int(r["year"]), int(r["iso_week"]))] = float(r["sCh"])
     return out
-
-
-def cap_to_parent(out, parent):
-    """
-    In every week the province series has, the spread (fourier_*) weeks of its
-    districts together get at most the province's cases less what its districts
-    reported that week (observed weeks are never cut); above that they are scaled
-    down, deaths with cases. Each cut week keeps the amount removed in
-    e["_capped"] = (cases, deaths) for the reconciliation file. Weeks the province
-    series lacks are left alone: there is no province value to compare.
-    Returns (province-weeks cut, cases removed, deaths removed).
-    """
-    by_week = defaultdict(list)
-    for unit, series in out.items():
-        prov = unit.split(SEP, 1)[0]
-        for k, e in series.items():
-            by_week[(prov, k)].append(e)
-    n, cases, deaths = 0, 0.0, 0.0
-    for (prov, k), entries in by_week.items():
-        pv = parent.get(prov, {}).get(k)
-        spread = [e for e in entries if e["method"].startswith("fourier_") and (e["sch"] or 0) > 0]
-        if pv is None or not spread:
-            continue
-        room = max(pv - sum(e["sch"] or 0.0 for e in entries
-                            if not e["method"].startswith("fourier_")), 0.0)
-        placed = sum(e["sch"] for e in spread)
-        # Under a thousandth of a case over is rounding, not a conflict: the
-        # province series is read back at 4 decimals, so a total spread along
-        # it overshoots slightly (AGO: 23 of 110 cut weeks were under 0.00005).
-        if placed - room <= 1e-3:
-            continue
-        f = room / placed
-        n += 1
-        for e in spread:
-            cut = (e["sch"] * (1 - f), None if e["deaths"] is None else e["deaths"] * (1 - f))
-            e["sch"] *= f
-            if e["deaths"] is not None:
-                e["deaths"] *= f
-            e["_capped"] = cut
-            cases += cut[0]
-            deaths += cut[1] or 0.0
-    return n, cases, deaths
 
 
 def unplaced_rows(ediag, prov):
@@ -552,9 +505,8 @@ def process_country_districts(iso, units, by_prov, al1, al2, national_template,
         out[unit] = series
         stats[unit] = {"direct_rows": len(direct), "part_rows": len(part_rows),
                        "template": tinfo[1], "template_years": n_yrs}
-    capped = cap_to_parent(out, parent)
     return out, stats, unalloc, {"area_zero_rows": n_area, "netted": n_net,
-                                 "unplaced": unplaced, "capped": capped}
+                                 "unplaced": unplaced}
 
 
 def overlay_kenya_linelist(out, units):
@@ -642,14 +594,14 @@ def write_outputs(iso, out, units, unalloc, out_root):
                         "Location": r["location"], "TL": r["tl0"].isoformat(),
                         "TR": r["tr0"].isoformat(), "sCh": _r(r["sch"]), "deaths": _r(r["deaths"]),
                         "adm1_name": prov or "", "status": st, "reason": reason})
-    # reconciliation against the province series; capped_* is what cap_to_parent cut
+    # reconciliation against the province series (never used to rescale)
     prov_w = {}
     p = bpw.series_path(out_root, iso, f"cholera_adm1_weekly_{iso}.csv")
     if p.exists():
         with open(p, newline="", encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
                 prov_w[(r["adm1_name"], int(r["year"]), int(r["iso_week"]))] = r
-    agg = defaultdict(lambda: [0.0, 0, 0.0, 0.0])
+    agg = defaultdict(lambda: [0.0, 0])
     for unit, series in out.items():
         prov = unit.split(SEP, 1)[0]
         for k, e in series.items():
@@ -658,10 +610,6 @@ def write_outputs(iso, out, units, unalloc, out_root):
             a = agg[(prov,) + k]
             a[0] += e["sch"] or 0.0
             a[1] += 1
-            cut = e.get("_capped")
-            if cut:
-                a[2] += cut[0]
-                a[3] += cut[1] or 0.0
     with open(base / f"cholera_adm2_reconciliation_{iso}.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=RECON_COLS)
         w.writeheader()
@@ -673,8 +621,7 @@ def write_outputs(iso, out, units, unalloc, out_root):
                         "week_start": mon.isoformat(), "province_sCh": _r(ps),
                         "province_method": pr["disaggregation_method"] if pr else "",
                         "districts_sCh": _r(agg[k][0]), "districts_reporting": agg[k][1],
-                        "ratio": _r(agg[k][0] / ps) if ps else "",
-                        "capped_sCh": _r(agg[k][2]), "capped_deaths": _r(agg[k][3])})
+                        "ratio": _r(agg[k][0] / ps) if ps else ""})
 
 
 def main(argv=None):
@@ -730,8 +677,7 @@ def main(argv=None):
                     if e["method"] == "observed" and e["sch"] and e["sch"] > 0)
         print(f"  {iso}: {len(out)}/{len(units[iso])} districts with data, {n_pos} positive "
               f"district-weeks ({n_obs} reported weekly); {len(unalloc)} rows unallocated; "
-              f"{diag['area_zero_rows']} area-wide zero rows; capped to the province: "
-              f"{diag['capped'][1]:,.1f} cases in {diag['capped'][0]} province-weeks; "
+              f"{diag['area_zero_rows']} area-wide zero rows; "
               f"{len(diag['unplaced'])} residuals unplaced "
               f"({sum(u[0]['sch'] for u in diag['unplaced']):,.1f} cases)")
         rows_iso = []
