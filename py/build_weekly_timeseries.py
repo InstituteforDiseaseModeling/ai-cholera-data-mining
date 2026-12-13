@@ -50,8 +50,7 @@ import scope  # noqa: E402  (per-country prefixes, pilot settings)
 BASE_DIR   = Path(__file__).parent.parent
 DATA_DIR   = BASE_DIR / "data"
 REF_DIR    = BASE_DIR / "reference"
-FIG_DIR    = BASE_DIR / "figures" / "dashboard" / "timeseries"
-FIG_DIR.mkdir(parents=True, exist_ok=True)
+FIG_DIR    = BASE_DIR / "figures" / "dashboard" / "timeseries"   # created when a plot is saved
 
 # Source colours — matches dashboard heatmap legend
 COLORS = {
@@ -72,8 +71,10 @@ SERIES_START = date(1970, 1, 1)
 # future observed/zero/fourier weeks into the series.
 SERIES_END = date.today()
 # Confidence ceiling for inferred_zero (explicit 0 without a source-documented absence,
-# incl. JHU annual zeros). Keeps the ordering documented_zero (>=0.8) > inferred_zero
-# (<=0.6) > assumed_zero (0.5), regardless of the source row's stated weight.
+# incl. JHU annual zeros), so an inferred zero never outranks assumed_zero's 0.5 by
+# much, whatever the source row states. documented_zero keeps its row's own weight,
+# which is NOT guaranteed higher (7,279 of 21,074 documented_zero weeks were below
+# 0.8 in 2026-12, 43 below 0.5).
 INFERRED_ZERO_MAX = 0.6
 
 # Aggregate-row skip threshold: if this fraction of weeks in a non-weekly row's
@@ -104,9 +105,28 @@ ASSUMED_ZERO_LAG_WEEKS = 52
 # ---------------------------------------------------------------------------
 
 def parse_date(s):
-    if not s: return None
-    try:   return date.fromisoformat(s.strip())
-    except: return None
+    """ISO date, or None when blank or unreadable (callers report the row)."""
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s.strip())
+    except ValueError:
+        return None
+
+
+def _number(v):
+    """Finite non-negative float of a CSV cell; None when blank; ValueError otherwise."""
+    v = (v or "").strip()
+    if not v:
+        return None
+    x = float(v)
+    if not math.isfinite(x) or x < 0:
+        raise ValueError(v)
+    return x
+
+
+def _bad_row(iso, f, row, problem, action):
+    print(f"  {iso}: {f.parent.name}/{f.name} Index {row.get('Index', '?')}: {problem} - {action}")
 
 def week_monday(d):
     """Return the Monday of the ISO week containing d."""
@@ -352,25 +372,38 @@ def load_national_rows(iso, src, data_dir):
                 continue
             tl = parse_date(row.get("TL", ""))
             tr = parse_date(row.get("TR", ""))
-            if not tl or not tr:
+            if not tl or not tr or tr < tl:
+                _bad_row(iso, f, row, f"dates {row.get('TL')!r}..{row.get('TR')!r}", "row skipped")
                 continue
             # Distinguish a blank sCh (no count reported → no information) from an
             # explicit 0 (a reported/documented zero). A blank must NOT be treated
             # as a zero observation.
-            raw_sch = (row.get("sCh", "") or "").strip()
-            has_count = raw_sch != ""
-            try:    sch = float(raw_sch) if has_count else 0.0
-            except: sch, has_count = 0.0, False
-            deaths_raw = row.get("deaths", "").strip()
-            try:    deaths = float(deaths_raw) if deaths_raw else None
-            except: deaths = None
+            try:
+                sch = _number(row.get("sCh"))
+            except ValueError:
+                _bad_row(iso, f, row, f"sCh {row.get('sCh')!r}", "row skipped")
+                continue
+            has_count = sch is not None
+            sch = sch if has_count else 0.0
+            deaths_raw = (row.get("deaths") or "").strip()
+            try:
+                deaths = _number(deaths_raw)
+            except ValueError:
+                _bad_row(iso, f, row, f"deaths {deaths_raw!r}", "deaths unknown")
+                deaths = None
             # Deaths above cases is impossible (6 JHU COD weekly rows in 2015-16,
             # e.g. 148 cases / 495 deaths - likely cumulative deaths). Treat the
             # deaths as missing rather than propagate them; the source is untouched.
             if deaths is not None and has_count and deaths > sch:
                 deaths = None
-            try:    conf = float(row.get("confidence_weight", "") or 0.9)
-            except: conf = 0.9
+            try:
+                conf = _number(row.get("confidence_weight"))
+            except ValueError:
+                conf = None
+            if conf is None or not 0 < conf <= 1:
+                _bad_row(iso, f, row, f"confidence_weight {row.get('confidence_weight')!r}",
+                         "row skipped")
+                continue
             # Evidence type for zero-rows, parsed from processing_notes. Only a
             # source-confirmed absence may be labelled documented_zero.
             #
@@ -400,9 +433,11 @@ def load_national_rows(iso, src, data_dir):
             # (7 AI notes say "Phantom: True"; BWA #81 lost its documented zeros).
             jhu = re.search(r"primary: (true|false), phantom: (true|false)", note) \
                 if src.startswith("jhu") else None
-            raw_cch = (row.get("cCh", "") or "").strip()
-            try:    cch = float(raw_cch) if raw_cch else None
-            except: cch = None
+            try:
+                cch = _number(row.get("cCh"))
+            except ValueError:
+                _bad_row(iso, f, row, f"cCh {row.get('cCh')!r}", "cCh unknown")
+                cch = None
             rows.append({"tl": tl, "tr": tr, "sch": sch, "has_count": has_count,
                          "evidence": evidence, "deaths": deaths, "conf": conf,
                          "primary": not (jhu and jhu.group(1) == "false"),
@@ -885,8 +920,9 @@ def process_country(iso, template_info, diag=None, presence=None):
         if amount <= 1e-6 * max(r["sch"], 1.0):
             # Finer evidence already accounts for this total, so the row asserts
             # the rest of its span is empty. Claim those weeks as inferred_zero
-            # so a lower-confidence row for the same span cannot override it
-            # (MOSAIC-pkg treats inferred_zero weeks as missing, not as zeros).
+            # so a lower-confidence row for the same span cannot override it.
+            # MOSAIC has kept inferred_zero as tier-3 imputed zeros since v1.0.1
+            # (dropped only within 28 days of a positive week); do not rename.
             diag["residual_skipped"] += 1
             for key in eligible:
                 merged[key] = entry(key, 0.0, 0.0, r["source"],
@@ -1018,7 +1054,6 @@ def process_country(iso, template_info, diag=None, presence=None):
 #     claimed week, and every total listed in cholera_period_totals_{ISO}.csv.
 
 COUNT_BASIS_DIR  = REF_DIR / "count_basis"
-COUNT_BASIS_COLS = ["source_key", "year_from", "year_to", "field", "basis", "status", "evidence"]
 VALID_BASIS      = {"suspected", "confirmed", "age", "mixed", "unknown"}
 VALID_STATUS     = {"verified", "inferred", "provisional"}
 # Optional column. "national" (default when blank or absent) or a count of part
@@ -1142,7 +1177,12 @@ def _typed_periods(rows, value_key, series_name, merged, claim, periods):
         in_span = [k for k in weeks if isoweek_bounds(*k)[0] >= r["tl"]] or weeks
         observed_in_span = sum(merged[k]["sch"] for k in in_span
                                if k in merged and merged[k]["method"] == "observed")
-        eligible = [k for k in in_span if k not in merged] if claim else []
+        # Only weeks inside the series window, so the total sits on the first
+        # week that survives the clip (NPL's 1969-70 total of 226 was dropped
+        # with its 1969 week, leaving 1970-W01 undistributed without a total).
+        lo, hi = week_monday(SERIES_START), week_monday(SERIES_END)
+        eligible = [k for k in in_span if k not in merged
+                    and lo <= isoweek_bounds(*k)[0] <= hi] if claim else []
         for j, k in enumerate(eligible):
             mon, sun = isoweek_bounds(*k)
             merged[k] = {"sch": None, "deaths": None, "source": r["source"],
@@ -1580,6 +1620,7 @@ def plot_weekly_series(iso, series, country_name, template_method):
     )
 
     fig.tight_layout()
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
     out = FIG_DIR / f"cholera_timeseries_{iso}.png"
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -1680,7 +1721,11 @@ def main(argv=None):
                       f"{', '.join(prov[-5:])}")
             continue
         if not series:
-            print(f"  {iso}: no data")
+            # A header-only file, so a stale series from an earlier build cannot
+            # survive for MOSAIC to read.
+            csvs.append(write_weekly_csv(iso, series, out_dir))
+            write_presence_review(iso, [], out_dir)
+            print(f"  {iso}: no data (header-only CSV written)")
             continue
 
         n_weeks  = len(series)

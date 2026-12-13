@@ -57,3 +57,24 @@ def test_jhu_phantom_zero_rows_are_not_loaded(tmp_path, monkeypatch):
     monkeypatch.setattr(bpw, "DATA_DIR", tmp_path)
     rows = bpw.load_country_rows("CMR")
     assert sorted((r["sch"], r["phantom"]) for r in rows) == [(0.0, False), (4.0, True)]
+
+
+def test_series_path_prefers_the_runs_own_output(tmp_path, monkeypatch):
+    # a staged build (--out-dir) reconciles against the series it built, else data/{ISO}/
+    data, staged = tmp_path / "data", tmp_path / "stage"
+    (data / "AGO").mkdir(parents=True)
+    (data / "AGO" / "cholera_weekly_AGO.csv").write_text("x\n")
+    monkeypatch.setattr(bpw, "DATA_DIR", data)
+    name = "cholera_weekly_AGO.csv"
+    assert bpw.series_path(staged, "AGO", name) == data / "AGO" / name
+    (staged / "AGO").mkdir(parents=True)
+    (staged / "AGO" / name).write_text("y\n")
+    assert bpw.series_path(staged, "AGO", name) == staged / "AGO" / name
+
+
+def test_district_build_refuses_unknown_or_unsplit_countries(tmp_path):
+    import build_district_weekly as bdw
+    for code in ("XXX", "GMB"):   # not MOSAIC; MOSAIC but no district units
+        with pytest.raises(SystemExit, match=code):
+            bdw.main(["--iso", code, "--out-dir", str(tmp_path)])
+    assert not any(tmp_path.iterdir())

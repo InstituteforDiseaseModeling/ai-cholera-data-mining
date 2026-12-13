@@ -62,7 +62,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_weekly_timeseries as btw  # noqa: E402
-import scope  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -129,6 +128,13 @@ UNALLOC_COLS = ["iso_code", "source_database", "Index", "Location", "TL", "TR", 
 # ---------------------------------------------------------------------------
 # Reference tables
 # ---------------------------------------------------------------------------
+
+def series_path(out_root, iso, name):
+    """data/{ISO}/`name` as this run sees it: the --out-dir copy when the run built one
+    (a staged build reconciles against its own series), else the committed file."""
+    p = Path(out_root) / iso / name
+    return p if p.exists() else DATA_DIR / iso / name
+
 
 def load_units(path=UNITS_CSV):
     units = defaultdict(dict)   # iso -> adm1_name -> row
@@ -602,7 +608,7 @@ def net_of_children_elsewhere(resolved, depth=3):
     adjusted = 0
     out = []
     for x in resolved:
-        r, parts, unit, level = x[0], x[1], x[2], x[3]
+        r, parts, unit = x[0], x[1], x[2]
         if unit is None or len(parts) != depth or r["sch"] <= 0:
             out.append(x)
             continue
@@ -808,7 +814,7 @@ def write_outputs(iso, out, units, unalloc, long_rows, out_root):
 
     # Reconciliation against the national weekly series (never used to rescale).
     nat = {}
-    nat_csv = DATA_DIR / iso / f"cholera_weekly_{iso}.csv"
+    nat_csv = series_path(out_root, iso, f"cholera_weekly_{iso}.csv")
     if nat_csv.exists():
         with open(nat_csv, newline="", encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
@@ -817,7 +823,7 @@ def write_outputs(iso, out, units, unalloc, long_rows, out_root):
     for unit, series in out.items():
         for k, e in series.items():
             if e["method"] == "inferred_zero":
-                continue   # MOSAIC reads inferred_zero as missing
+                continue   # imputed, not reported: not a province reporting that week
             a = agg[k]
             a[0] += e["sch"] or 0.0
             a[1] += 1
