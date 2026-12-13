@@ -3,16 +3,18 @@
 # Start the unattended multi-country run on dugong, in a detached tmux session.
 #
 # Several countries run at once (PARALLEL). Each country's data is committed and
-# pushed when it ends, in-progress data and a light dashboard rebuild are pushed
-# every CHECKPOINT_EVERY heartbeats (10 min each), and the full dashboard is
-# rebuilt after every DASH_EVERY completed countries. GitHub Pages redeploys on
-# each push via .github/workflows/deploy-dashboard.yml.
+# pushed when it ends, followed by a full dashboard rebuild (every figure); every
+# CHECKPOINT_EVERY heartbeats (10 min each) in-progress data and a full rebuild
+# are pushed as well. GitHub Pages redeploys on each push via
+# .github/workflows/deploy-dashboard.yml. DASH_EVERY is still passed through but
+# no longer read: every rebuild is a full one.
 #
 # Usage (on dugong):
 #   bash py/start_dugong_run.sh                 # 4 countries at a time
 #   PARALLEL=2 bash py/start_dugong_run.sh
 #   tmux attach -t cholera                      # watch; Ctrl-b d to detach
-#   touch STOP                                  # halt after in-flight countries finish
+#   touch STOP                                  # halt: in-flight countries finish, then the
+#                                               # runner and the supervisor exit (STOP stays)
 #
 # Environment is passed into tmux explicitly: if a tmux server is already
 # running (other jobs on this machine), a new session inherits the server's
