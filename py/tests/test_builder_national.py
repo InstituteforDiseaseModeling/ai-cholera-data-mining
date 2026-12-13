@@ -232,3 +232,15 @@ def test_jhu_phantom_zero_is_not_a_zero_week(b):
     assert {e["method"] for k, e in s.items() if k[0] == 2016} <= {"documented_zero", "assumed_zero"}
     assert s[(2016, 30)]["method"] == "documented_zero"
     assert year_total(s, 2017) == pytest.approx(52)     # positive phantom rows are kept
+
+
+def test_tier1_positive_count_beats_higher_priority_zero(b):
+    # NGA 2023-W25: WHO 0, JHU 26
+    write(b.test_data, "who", [row("2023-06-19", "2023-06-25", sch=0, deaths=0),
+                               row("2023-06-26", "2023-07-02", sch=201, deaths=3)])
+    write(b.test_data, "jhu", [row("2023-06-19", "2023-06-25", sch=26, deaths=1, notes=JHU_PRIMARY),
+                               row("2023-06-26", "2023-07-02", sch=150, notes=JHU_PRIMARY)])
+    s, _ = build(b)
+    assert (s[(2023, 25)]["sch"], s[(2023, 25)]["source"]) == (26, "JHU")
+    # between two positives source priority still decides
+    assert (s[(2023, 26)]["sch"], s[(2023, 26)]["source"]) == (201, "WHO")

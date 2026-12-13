@@ -462,6 +462,15 @@ def tier1_zero(r):
     return r["source"] != "AI" or r["evidence"] == "documented"
 
 
+def tier1_rank(e):
+    """
+    Rank of one source's observed value for a week. A positive count beats a
+    zero from a higher-priority source (finding #6: 111 weeks lost 2,212 cases,
+    e.g. NGA 2023-W25 WHO 0 vs JHU 26); otherwise WHO > JHU > AI.
+    """
+    return ((e["sch"] or 0) > 0, SOURCE_PRIORITY[e["source"]])
+
+
 def _sum_subweekly(rows):
     """
     Collapse sub-weekly rows (span < 6 days) of ONE source into per-ISO-week
@@ -713,7 +722,7 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             e["_daily"] = True
             candidates[key][label] = e
     for key, by_src in candidates.items():
-        best = max(by_src.values(), key=lambda e: SOURCE_PRIORITY[e["source"]])
+        best = max(by_src.values(), key=tier1_rank)
         best.pop("_daily", None)
         merged[key] = best
     observed_keys = set(merged)
@@ -1034,7 +1043,7 @@ def _typed_observed(rows, value_key, merged, diag):
             e["_daily"] = True
             candidates[key][label] = e
     for key, by_src in candidates.items():
-        best = max(by_src.values(), key=lambda e: SOURCE_PRIORITY[e["source"]])
+        best = max(by_src.values(), key=tier1_rank)
         best.pop("_daily", None)
         merged[key] = best
 
