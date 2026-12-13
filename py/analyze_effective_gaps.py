@@ -339,6 +339,8 @@ def main():
     ap.add_argument("--out-dir", metavar="DIR",
                     help="write the gap files here instead of reference/ "
                          "(used by py/regression_snapshot.py)")
+    ap.add_argument("--no-pilots", action="store_true",
+                    help="write the 40 MOSAIC countries only, not {out}/pilot/")
     args = ap.parse_args()
     out = Path(args.out_dir) if args.out_dir else REF
     out.mkdir(parents=True, exist_ok=True)
@@ -358,7 +360,7 @@ def main():
     print(f"Effective gap analysis | layers={'+'.join(args.layers)} | "
           f"horizon={end_date} | min gap={args.min_gap_days}d\n")
     all_detailed, all_cov, all_rec = write_set(mosaic, out, args, end_date)
-    if pilots:
+    if pilots and not args.no_pilots:
         print(f"\n  pilot countries ({' '.join(pilots)}):")
         write_set(pilots, out / "pilot", args, end_date)
 

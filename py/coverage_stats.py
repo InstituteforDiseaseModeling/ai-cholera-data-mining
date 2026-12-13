@@ -74,15 +74,16 @@ def pilots_with_data():
 
 
 def refresh(dest):
-    """Regenerate the effective and baseline-only gap files in reference/ (and
-    reference/pilot/) under the `gaps` lock, then copy the files the dashboard
+    """Regenerate the effective gap files in reference/ and reference/pilot/,
+    and the 40 countries' baseline-only files in reference/ (no reader needs a
+    pilot's), under the `gaps` lock, then copy the files the dashboard
     reads to `dest` and `dest`/pilot."""
     import with_lock
     dest = Path(dest)
     (dest / "pilot").mkdir(parents=True, exist_ok=True)
     script = str(ROOT / "py" / "analyze_effective_gaps.py")
     with with_lock.held("gaps"):
-        for extra in ([], ["--layers", "JHU", "WHO", "--prefix", "baselineonly"]):
+        for extra in ([], ["--layers", "JHU", "WHO", "--prefix", "baselineonly", "--no-pilots"]):
             r = subprocess.run([sys.executable, script, *extra], cwd=ROOT,
                                capture_output=True, text=True)
             if r.returncode != 0:
