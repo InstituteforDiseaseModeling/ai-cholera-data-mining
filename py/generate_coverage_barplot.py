@@ -1,331 +1,107 @@
 #!/usr/bin/env python3
+"""Stacked horizontal bar plot of coverage by country and data source.
+
+Each bar is one country's share of months since 1970 that are covered, split
+into the same three parts as the dashboard's coverage cards
+(py/coverage_stats.py): JHU, WHO beyond JHU, and the AI layer beyond JHU+WHO.
+A month is covered when more than half of its days fall inside observations
+(py/analyze_effective_gaps.py). The parts of each bar add up to its total, and
+the country-months behind the 40 bars pool to the cards' figures.
+
+Reads the coverage files from DASHBOARD_STAT_INPUTS (set by update_dashboard.sh
+to the build's copy) or reference/.
+
+Output: figures/dashboard/plots/cholera_coverage_barplot.png
 """
-Generate Stacked Horizontal Bar Plot of Cholera Data Coverage by Source
-
-This script creates a horizontal bar plot showing the percentage of months with cholera
-observations from 1970 to present, broken down by data source (JHU, WHO, AI).
-The AI contribution shows only the additional coverage beyond the JHU+WHO baseline.
-
-Uses vectorized operations for fast processing of large datasets (~12 seconds).
-"""
-
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+import calendar
+import sys
+from datetime import date
 from pathlib import Path
-from datetime import datetime
-import json
-import warnings
-warnings.filterwarnings('ignore')
 
-# Dashboard color scheme matching the website
-COLORS = {
-    'JHU': '#1976d2',  # Blue for JHU historical data
-    'WHO': '#d32f2f',  # Red for WHO dashboard data  
-    'AI': '#388e3c'    # Green for AI-enhanced data
-}
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
-def load_country_names():
-    """Load country names from mapping file or use defaults"""
-    # Default country names for all MOSAIC countries
-    default_names = {
-        'AGO': 'Angola', 'BDI': 'Burundi', 'BEN': 'Benin', 'BFA': 'Burkina Faso',
-        'BWA': 'Botswana', 'CAF': 'Central African Republic', 'CIV': "Côte d'Ivoire",
-        'CMR': 'Cameroon', 'COD': 'Democratic Republic of Congo', 'COG': 'Congo',
-        'ERI': 'Eritrea', 'ETH': 'Ethiopia', 'GAB': 'Gabon', 'GHA': 'Ghana',
-        'GIN': 'Guinea', 'GMB': 'Gambia', 'GNB': 'Guinea-Bissau', 'GNQ': 'Equatorial Guinea',
-        'KEN': 'Kenya', 'LBR': 'Liberia', 'MLI': 'Mali', 'MOZ': 'Mozambique',
-        'MRT': 'Mauritania', 'MWI': 'Malawi', 'NAM': 'Namibia', 'NER': 'Niger',
-        'NGA': 'Nigeria', 'RWA': 'Rwanda', 'SEN': 'Senegal', 'SLE': 'Sierra Leone',
-        'SOM': 'Somalia', 'SSD': 'South Sudan', 'SWZ': 'Eswatini', 'TCD': 'Chad',
-        'TGO': 'Togo', 'TZA': 'Tanzania', 'UGA': 'Uganda', 'ZAF': 'South Africa',
-        'ZMB': 'Zambia', 'ZWE': 'Zimbabwe'
-    }
-    
-    mapping_file = Path('reference/country_mapping.json')
-    if mapping_file.exists():
-        try:
-            with open(mapping_file, 'r') as f:
-                mapping = json.load(f)
-            loaded_names = {item['iso_code']: item['country_name'] for item in mapping.values() 
-                          if isinstance(item, dict) and 'iso_code' in item}
-            # Update defaults with loaded names
-            default_names.update(loaded_names)
-        except Exception:
-            pass  # Use defaults if loading fails
-    
-    return default_names
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "py"))
+import coverage_stats as cs  # noqa: E402
+import figure_meta  # noqa: E402
+import scope  # noqa: E402
 
-def load_cholera_data(iso_code):
-    """Load all cholera data files for a country"""
-    data_dir = Path(f'data/{iso_code}')
-    
-    all_data = []
-    sources = ['jhu', 'who', 'ai']
-    
-    for source in sources:
-        file_path = data_dir / f'cholera_data_{source}.csv'
-        if file_path.exists():
-            try:
-                df = pd.read_csv(file_path)
-                if not df.empty and 'TL' in df.columns:
-                    df['source'] = source.upper()
-                    df['TL'] = pd.to_datetime(df['TL'], errors='coerce')
-                    df['TR'] = pd.to_datetime(df['TR'], errors='coerce')
-                    # Filter to valid dates
-                    df = df[df['TL'].notna() & df['TR'].notna()]
-                    all_data.append(df)
-            except Exception as e:
-                print(f"  Warning: Could not load {file_path}: {e}")
-    
-    if all_data:
-        return pd.concat(all_data, ignore_index=True)
-    return pd.DataFrame()
+OUT = ROOT / "figures" / "dashboard" / "plots" / "cholera_coverage_barplot.png"
+COLORS = {"JHU": "#1976d2", "WHO": "#d32f2f", "AI": "#388e3c"}   # the dashboard's colours
+DPI = 180
 
-def calculate_monthly_coverage(df, start_date='1970-01-01', end_date=None):
-    """Calculate percentage of months with observations by source
-    
-    A month is considered 'observed' by a source if the combined coverage 
-    from all observations of that source covers ≥50% of the month's days.
-    """
-    if df.empty:
-        return {'JHU': 0, 'WHO': 0, 'AI_additional': 0, 'Total': 0}
-    
-    # Set date range
-    start = pd.to_datetime(start_date)
-    end = pd.to_datetime(datetime.now()) if end_date is None else pd.to_datetime(end_date)
-    
-    # Create month range
-    months = pd.date_range(start=start, end=end, freq='MS')
-    total_months = len(months)
-    
-    months_with_data = {
-        'JHU': set(),
-        'WHO': set(),
-        'AI': set()
-    }
-    
-    # Process each source
-    for source in ['JHU', 'WHO', 'AI']:
-        source_df = df[df['source'] == source].copy()
-        if source_df.empty:
-            continue
-        
-        # For each month, use vectorized operations to check coverage
-        for month_start in months:
-            month_end = month_start + pd.DateOffset(months=1) - pd.DateOffset(days=1)
-            days_in_month = month_end.day
-            
-            # Vectorized check for overlapping observations
-            overlaps = (source_df['TL'] <= month_end) & (source_df['TR'] >= month_start)
-            
-            if not overlaps.any():
-                continue
-            
-            # Get overlapping observations
-            month_obs = source_df[overlaps]
-            
-            # Calculate covered days more efficiently
-            # Clip observations to month boundaries
-            clipped_starts = np.maximum(month_obs['TL'].values, np.datetime64(month_start))
-            clipped_ends = np.minimum(month_obs['TR'].values, np.datetime64(month_end))
-            
-            # Create a boolean array for each day of the month
-            covered = np.zeros(days_in_month, dtype=bool)
-            
-            for start, end in zip(clipped_starts, clipped_ends):
-                # Convert numpy datetime64 to pandas timestamp for calculation
-                start_ts = pd.Timestamp(start)
-                end_ts = pd.Timestamp(end)
-                
-                # Calculate which days are covered (1-indexed)
-                start_day = max(1, (start_ts - month_start).days + 1)
-                end_day = min(days_in_month, (end_ts - month_start).days + 1)
-                covered[start_day-1:end_day] = True
-            
-            # Check if ≥50% of days are covered
-            if covered.sum() >= days_in_month / 2:
-                months_with_data[source].add(month_start)
-    
-    # Calculate baseline coverage (JHU + WHO)
-    baseline_months = months_with_data['JHU'] | months_with_data['WHO']
-    
-    # Calculate additional AI coverage (months covered by AI but not by baseline)
-    ai_additional_months = months_with_data['AI'] - baseline_months
-    
-    # Calculate percentages
-    coverage = {
-        'JHU': len(months_with_data['JHU']) / total_months * 100 if total_months > 0 else 0,
-        'WHO': len(months_with_data['WHO'] - months_with_data['JHU']) / total_months * 100 if total_months > 0 else 0,
-        'AI_additional': len(ai_additional_months) / total_months * 100 if total_months > 0 else 0,
-        'Total': len(months_with_data['JHU'] | months_with_data['WHO'] | months_with_data['AI']) / total_months * 100 if total_months > 0 else 0
-    }
-    
-    return coverage
 
-def get_mosaic_countries():
-    """Get list of MOSAIC framework countries"""
-    return [
-        'AGO', 'BDI', 'BEN', 'BFA', 'BWA', 'CAF', 'CIV', 'CMR', 'COD', 'COG',
-        'ERI', 'ETH', 'GAB', 'GHA', 'GIN', 'GMB', 'GNB', 'GNQ', 'KEN', 'LBR',
-        'MLI', 'MOZ', 'MRT', 'MWI', 'NAM', 'NER', 'NGA', 'RWA', 'SEN', 'SLE',
-        'SOM', 'SSD', 'SWZ', 'TCD', 'TGO', 'TZA', 'UGA', 'ZAF', 'ZMB', 'ZWE'
-    ]
+def rows():
+    """[(label, jhu, who, ai, total)] in tenths of a percent, lowest total first;
+    the last month the coverage counts; and the pooled coverage (the card's
+    figure), in tenths."""
+    out, months, covered = [], set(), 0
+    for iso, (e, b) in cs.load().items():
+        t, j, w, a, c = cs.country_partition(e, b)
+        months.add(t)
+        covered += c
+        tot_t, base_t = cs.tenths(c, t), cs.tenths(j + w, t)
+        jhu_t, who_t = cs.split_tenths([j, w], base_t)
+        out.append((f"{scope.country_name(iso)} ({iso})", jhu_t, who_t, tot_t - base_t, tot_t))
+    if len(months) != 1:
+        raise cs.StatsError(f"countries cover different numbers of months: {sorted(months)}")
+    n = months.pop()                                   # months from January 1970
+    y, m = 1970 + (n - 1) // 12, (n - 1) % 12 + 1
+    return (sorted(out, key=lambda r: (r[4], r[0])), date(y, m, calendar.monthrange(y, m)[1]),
+            cs.tenths(covered, n * len(out)))
 
-def create_coverage_barplot():
-    """Create stacked horizontal bar plot of coverage by country"""
-    
-    print("=" * 80)
-    print("CHOLERA DATA COVERAGE ANALYSIS - STACKED BAR PLOT")
-    print("=" * 80)
-    print("Calculating monthly coverage from 1970 to present by data source...\n")
-    
-    # Get country names
-    country_names = load_country_names()
-    
-    # Collect coverage data for all countries
-    countries = get_mosaic_countries()
-    coverage_data = []
-    
-    import time
-    start_time = time.time()
-    
-    for i, iso in enumerate(countries, 1):
-        country_start = time.time()
-        print(f"Processing {iso} ({i}/{len(countries)})...", end='')
-        
-        df = load_cholera_data(iso)
-        if not df.empty:
-            print(f" {len(df)} observations...", end='')
-        
-        coverage = calculate_monthly_coverage(df)
-        
-        country_name = country_names.get(iso, iso)
-        coverage_data.append({
-            'Country': f"{country_name} ({iso})",
-            'ISO': iso,
-            'JHU': coverage['JHU'],
-            'WHO': coverage['WHO'],
-            'AI': coverage['AI_additional'],
-            'Total': coverage['Total']
-        })
-        
-        print(f" done ({time.time() - country_start:.1f}s)")
-    
-    print(f"\nTotal processing time: {time.time() - start_time:.1f} seconds")
-    
-    # Create DataFrame and sort by total coverage
-    coverage_df = pd.DataFrame(coverage_data)
-    coverage_df = coverage_df.sort_values('Total', ascending=True)
-    
-    # Create the plot with much larger size for better readability
-    fig, ax = plt.subplots(figsize=(18, 20))
-    
-    # Plot stacked horizontal bars
-    y_pos = np.arange(len(coverage_df))
-    
-    # JHU baseline
-    p1 = ax.barh(y_pos, coverage_df['JHU'], 
-                 color=COLORS['JHU'], label='JHU Historical Database', height=0.8)
-    
-    # WHO additional (not overlapping with JHU)
-    p2 = ax.barh(y_pos, coverage_df['WHO'], 
-                 left=coverage_df['JHU'],
-                 color=COLORS['WHO'], label='WHO Dashboard', height=0.8)
-    
-    # AI additional (beyond baseline)
-    p3 = ax.barh(y_pos, coverage_df['AI'], 
-                 left=coverage_df['JHU'] + coverage_df['WHO'],
-                 color=COLORS['AI'], label='AI Enhancement', height=0.8)
-    
-    # Customize the plot with much larger fonts
-    ax.set_yticks(y_pos)
-    ax.set_yticklabels(coverage_df['Country'], fontsize=14)  # Increased from 11
-    ax.set_xlabel('Percentage of Months with Observations (1970-Present)', 
-                  fontsize=18, fontweight='bold', labelpad=25)  # Increased spacing
-    # Title removed for cleaner appearance
-    
-    # Set x-axis limits and ticks with larger font
-    ax.set_xlim(0, 105)
-    ax.set_xticks(range(0, 110, 10))
-    ax.set_xticklabels([f'{x}%' for x in range(0, 110, 10)], fontsize=14)  # Increased from 12
-    
-    # Add grid
-    ax.grid(axis='x', alpha=0.3, linestyle='--')
+
+def plot(data, window_end):
+    fig, ax = plt.subplots(figsize=(11, 13))
+    ys = range(len(data))
+    jhu = [r[1] / 10 for r in data]
+    who = [r[2] / 10 for r in data]
+    ai = [r[3] / 10 for r in data]
+    ax.barh(ys, jhu, color=COLORS["JHU"], height=0.8, label="JHU historical database")
+    ax.barh(ys, who, left=jhu, color=COLORS["WHO"], height=0.8, label="WHO dashboard (beyond JHU)")
+    ax.barh(ys, ai, left=[a + b for a, b in zip(jhu, who)], color=COLORS["AI"], height=0.8,
+            label="AI enhancement (beyond JHU + WHO)")
+    for i, (_, j, w, a, t) in enumerate(data):
+        for left, width in ((0, j), (j, w), (j + w, a)):
+            if width >= 60:                           # 6 points: room for the label
+                ax.text((left + width / 2) / 10, i, f"{width / 10:.1f}", ha="center", va="center",
+                        color="white", fontsize=7.5, fontweight="bold")
+        ax.text(t / 10 + 0.8, i, f"{t / 10:.1f}%", ha="left", va="center", fontsize=8,
+                fontweight="bold")
+    ax.set_yticks(list(ys))
+    ax.set_yticklabels([r[0] for r in data], fontsize=9)
+    ax.set_ylim(-0.6, len(data) - 0.4)
+    ax.set_xlim(0, 108)
+    ax.set_xticks(range(0, 101, 10))
+    ax.set_xticklabels([f"{x}%" for x in range(0, 101, 10)], fontsize=9)
+    ax.set_xlabel(f"Months covered, January 1970 to {window_end:%B %Y} "
+                  f"(a month is covered when observations span more than half its days)",
+                  fontsize=9.5, labelpad=8)
+    ax.grid(axis="x", alpha=0.3, linestyle="--")
     ax.set_axisbelow(True)
-    
-    # Add reference line at 100%
-    ax.axvline(x=100, color='gray', linestyle='--', alpha=0.5, linewidth=1)
-    
-    # Add legend horizontally below the plot, without border
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.08), 
-              ncol=3, frameon=False, fontsize=16)  # Increased distance from axis
-    
-    # Add value labels on bars with much larger font
-    for i, (idx, row) in enumerate(coverage_df.iterrows()):
-        # JHU label
-        if row['JHU'] > 5:
-            ax.text(row['JHU']/2, i, f"{row['JHU']:.1f}%", 
-                   ha='center', va='center', color='white', fontsize=11, fontweight='bold')
-        
-        # WHO label - show even for smaller values if there's some space
-        if row['WHO'] > 0.3:  # Lowered threshold to show more WHO labels
-            # Only show if text would fit (roughly 3% width needed for label)
-            if row['WHO'] > 3:
-                ax.text(row['JHU'] + row['WHO']/2, i, f"{row['WHO']:.1f}%", 
-                       ha='center', va='center', color='white', fontsize=11, fontweight='bold')
-            else:
-                # For small WHO bars, place text slightly offset if there's room
-                ax.text(row['JHU'] + row['WHO']/2, i, f"{row['WHO']:.1f}", 
-                       ha='center', va='center', color='white', fontsize=9)
-        
-        # AI label
-        if row['AI'] > 5:
-            ax.text(row['JHU'] + row['WHO'] + row['AI']/2, i, f"{row['AI']:.1f}%", 
-                   ha='center', va='center', color='white', fontsize=11, fontweight='bold')
-        
-        # Total label at the end with larger font
-        if row['Total'] > 0:
-            ax.text(row['Total'] + 1, i, f"{row['Total']:.1f}%", 
-                   ha='left', va='center', color='black', fontsize=12, fontweight='bold')
-    
-    # Adjust layout
-    plt.tight_layout()
-    
-    # Save the plot with very high resolution
-    output_dir = Path('figures/dashboard/plots')
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_file = output_dir / 'cholera_coverage_barplot.png'
-    plt.savefig(output_file, dpi=600, bbox_inches='tight')
-    print(f"\n✅ Bar plot saved to: {output_file}")
-    
-    # Print summary statistics
-    print("\n" + "=" * 80)
-    print("COVERAGE SUMMARY STATISTICS")
-    print("=" * 80)
-    
-    print(f"\nTotal countries analyzed: {len(coverage_df)}")
-    print(f"Countries with >50% coverage: {len(coverage_df[coverage_df['Total'] > 50])}")
-    print(f"Countries with >75% coverage: {len(coverage_df[coverage_df['Total'] > 75])}")
-    print(f"Countries with 100% coverage: {len(coverage_df[coverage_df['Total'] >= 100])}")
-    
-    print("\nTop 5 countries by coverage:")
-    for i, row in coverage_df.tail(5).iterrows():
-        print(f"  {row['Country']}: {row['Total']:.1f}% (JHU: {row['JHU']:.1f}%, WHO: {row['WHO']:.1f}%, AI: {row['AI']:.1f}%)")
-    
-    print("\nBottom 5 countries by coverage:")
-    for i, row in coverage_df.head(5).iterrows():
-        print(f"  {row['Country']}: {row['Total']:.1f}% (JHU: {row['JHU']:.1f}%, WHO: {row['WHO']:.1f}%, AI: {row['AI']:.1f}%)")
-    
-    print("\nAverage coverage by source:")
-    print(f"  JHU: {coverage_df['JHU'].mean():.1f}%")
-    print(f"  WHO: {coverage_df['WHO'].mean():.1f}%")
-    print(f"  AI Additional: {coverage_df['AI'].mean():.1f}%")
-    print(f"  Total: {coverage_df['Total'].mean():.1f}%")
-    
-    plt.close()
-    
-    return coverage_df
+    ax.axvline(100, color="gray", linestyle="--", alpha=0.5, linewidth=1)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout()
+    return fig
+
+
+def main():
+    try:
+        data, window_end, pooled = rows()
+    except cs.StatsError as e:
+        print(f"ERROR: coverage barplot: {e}", file=sys.stderr)
+        return 1
+    fig = plot(data, window_end)
+    figure_meta.save_png(fig, OUT, window_end, DPI)
+    plt.close(fig)
+    print(f"Coverage barplot: {OUT.relative_to(ROOT)} ({len(data)} countries, "
+          f"{cs.pct(pooled)} of country-months covered, window to {window_end})")
+    return 0
+
 
 if __name__ == "__main__":
-    coverage_df = create_coverage_barplot()
+    sys.exit(main())
