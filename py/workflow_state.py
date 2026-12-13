@@ -10,7 +10,7 @@ Usage (writing):
     from py.workflow_state import write_agent_state, read_workflow_state
 
     write_agent_state("ETH", agent_num=1, batches_completed=7,
-                      batch_yields=[0.25, 0.15, 0.08, 0.04, 0.03, 0.02, 0.01],
+                      batch_yields=[25, 15, 8, 4, 3, 2, 1],  # percent (0-100)
                       rows_added=34, sources_discovered=22,
                       stopping_reason="3 consecutive batches below 5% yield")
 
@@ -257,58 +257,9 @@ def write_agent_state(
     return _save(iso_code, state)
 
 
-def validate_csv(iso_code: str) -> tuple[bool, str]:
-    """
-    Parse cholera_data_ai.csv and metadata_ai.csv for the given country.
-    Returns (ok, error_message). Called by orchestrator before launching
-    each subsequent agent to catch corruption early.
-    """
-    import pandas as pd
-
-    data_dir = Path(__file__).parent.parent / "data" / iso_code
-    errors = []
-
-    for filename, required_cols in [
-        (
-            "cholera_data_ai.csv",
-            ["Index", "Location", "TL", "TR", "source_index", "source", "source_database"],
-        ),
-        (
-            "metadata_ai.csv",
-            ["Index", "Source", "URL", "source_database"],
-        ),
-    ]:
-        path = data_dir / filename
-        if not path.exists():
-            continue  # File may not exist yet for early agents
-        try:
-            df = pd.read_csv(path)
-        except Exception as e:
-            errors.append(f"{filename}: parse error — {e}")
-            continue
-
-        missing = [c for c in required_cols if c not in df.columns]
-        if missing:
-            errors.append(f"{filename}: missing columns {missing}")
-
-        # Dual-reference integrity check
-        if filename == "cholera_data_ai.csv" and "source_index" in df.columns:
-            nulls = df["source_index"].isna().sum()
-            if nulls:
-                errors.append(f"{filename}: {nulls} rows with null source_index")
-
-    if errors:
-        return False, "; ".join(errors)
-    return True, ""
-
-
 if __name__ == "__main__":
     import sys
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] not in ("begin-cycle", "show", "-h", "--help"):
-        ok, msg = validate_csv(args[0])
-        print("OK" if ok else f"FAIL: {msg}")
-        sys.exit(0 if ok else 1)
     if len(args) == 3 and args[0] == "begin-cycle":
         try:
             print(begin_cycle(args[1].upper(), args[2]))
