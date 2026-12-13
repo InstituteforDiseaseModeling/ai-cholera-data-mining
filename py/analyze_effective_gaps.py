@@ -35,11 +35,13 @@ Usage:
 
 import argparse
 import calendar
+import contextlib
 import csv
 import os
 import json
 import re
 import sys
+import tempfile
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -245,20 +247,51 @@ def analyse(iso, name, layers, end_date, min_gap_days):
     return detailed, annual, coverage, recency
 
 
-def write_csv(path, rows, fields):
-    # Write through a temp file and rename. Agents read these files while this
-    # runs, and with countries running in parallel a reader that opens a gap
-    # file mid-write gets a truncated one and silently targets the wrong gaps.
-    # os.replace is atomic within a filesystem, so a reader sees either the old
-    # file or the new one, never a half-written one.
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
-    os.replace(tmp, path)
-    shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-    print(f"  {shown}  ({len(rows)} rows)")
+def stage_csv(path, rows, fields):
+    """Write rows to a temp file beside `path`, unique to this process; return its path.
+
+    Agents read these files while this runs, and with countries running in
+    parallel a reader that opens a gap file mid-write would get a truncated one
+    and silently target the wrong gaps; hence temp file + rename. The temp name
+    used to be fixed (<file>.tmp), so two concurrent runs - the runner's
+    post-country refresh and an agent regenerating the files, say - wrote into
+    the same temp file and one crashed on the other's rename (FileNotFoundError)
+    or renamed a mix of both into place. mkstemp gives every process its own.
+    """
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fields)
+            w.writeheader()
+            w.writerows(rows)
+        # mkstemp creates the file 0600; give it the mode a plain open() would.
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    return tmp
+
+
+def publish_staged(staged):
+    """os.replace each staged file into place, one after another.
+
+    os.replace is atomic within a filesystem, so a reader sees the old file or
+    the new one, never a half-written one. Every file of the set is written
+    before the first is replaced, so the window in which a reader could see
+    files from two different runs is a handful of renames long.
+    """
+    try:
+        for tmp, path, n in staged:
+            os.replace(tmp, path)
+            shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+            print(f"  {shown}  ({n} rows)")
+    finally:
+        for tmp, _, _ in staged:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
 
 
 def write_set(isos, out, args, end_date):
@@ -271,14 +304,25 @@ def write_set(isos, out, args, end_date):
         all_annual += a
         all_cov.append(c)
         all_rec.append(r)
-    write_csv(out / f"{args.prefix}_surveillance_gaps_detailed.csv", all_detailed,
-              ["country", "iso_code", "gap_start", "gap_end", "days", "months", "years", "era"])
-    write_csv(out / f"{args.prefix}_surveillance_gaps_annual.csv", all_annual,
-              ["country", "iso_code", "gap_year", "months_missing", "months_in_year"])
-    write_csv(out / f"{args.prefix}_surveillance_gaps_coverage.csv", all_cov,
-              list(all_cov[0]))
-    write_csv(out / f"{args.prefix}_surveillance_recency.csv",
-              sorted(all_rec, key=lambda r: r["latest_observation"]), list(all_rec[0]))
+    outputs = [
+        (out / f"{args.prefix}_surveillance_gaps_detailed.csv", all_detailed,
+         ["country", "iso_code", "gap_start", "gap_end", "days", "months", "years", "era"]),
+        (out / f"{args.prefix}_surveillance_gaps_annual.csv", all_annual,
+         ["country", "iso_code", "gap_year", "months_missing", "months_in_year"]),
+        (out / f"{args.prefix}_surveillance_gaps_coverage.csv", all_cov, list(all_cov[0])),
+        (out / f"{args.prefix}_surveillance_recency.csv",
+         sorted(all_rec, key=lambda r: r["latest_observation"]), list(all_rec[0])),
+    ]
+    staged = []
+    try:
+        for path, rows, fields in outputs:
+            staged.append((stage_csv(path, rows, fields), path, len(rows)))
+    except BaseException:
+        for tmp, _, _ in staged:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        raise
+    publish_staged(staged)
     return all_detailed, all_cov, all_rec
 
 
