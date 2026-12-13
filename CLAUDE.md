@@ -1587,7 +1587,11 @@ Write a `workflow_state.json` to `./data/{ISO_CODE}/` capturing:
 }
 ```
 
-`batch_yields` are percentages (0-100), as in the search protocol.
+`batch_yields` are percentages (0-100), as in the search protocol. Write the
+file with `py/workflow_state.py` (`write_agent_state`). In a run cycle
+(`MOSAIC_RUN_CYCLE`, set by the runner) each entry carries `cycle_id`; a file
+from an earlier cycle is kept as `workflow_state_pre_<cycle>.json` and the live
+file starts empty.
 
 **MANDATORY TRIGGERS:**
 □ Agent completion — write state before handing off to next agent

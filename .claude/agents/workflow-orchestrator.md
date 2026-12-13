@@ -55,12 +55,18 @@ detector set far above any real country; it is not a budget to plan around.
 When you brief an agent, state the yield rule and say explicitly that it has no
 time limit.
 
-**Resuming.** If `workflow_state.json` already has entries for this cycle,
-check each agent's `stopping_reason`. Any agent that stopped for time,
-wall-clock, deadline, time box, session end, or anything other than (a) 3
-consecutive sub-5% batches or (b) 12 batches, is **not complete**: redeploy it
-to continue from its last batch until the yield rule is met, before moving to
-the next agent. Do not re-run agents that genuinely saturated.
+**Resuming.** The runner names the run cycle in your prompt ("ETH (run cycle
+2027-01) ..."), rolls an earlier cycle's `workflow_state.json` over to
+`workflow_state_pre_<cycle>.json` before you start, and `py/workflow_state.py`
+stamps entries with it (from `MOSAIC_RUN_CYCLE`). Only this cycle's entries
+count: never resume, skip or shorten an agent because of `previous_cycles`, a
+`workflow_state_pre_*.json` file, or an entry whose `cycle_id` is not this
+cycle's. Within this cycle, check each agent's `stopping_reason`. Any agent that
+stopped for time, wall-clock, deadline, time box, session end, or anything other
+than (a) 3 consecutive sub-5% batches or (b) 12 batches, is **not complete**:
+redeploy it to continue from its last batch until the yield rule is met, before
+moving to the next agent. Do not re-run agents that genuinely saturated in this
+cycle.
 
 ## Before deploying anything
 
