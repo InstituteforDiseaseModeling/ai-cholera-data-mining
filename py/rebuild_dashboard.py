@@ -3,11 +3,11 @@
 dashboard lock.
 
 Every automatic refresh comes through here: the runner after each country
-(run_all_countries.sh), the heartbeat's checkpoints (py/run_heartbeat.sh) and
-the completion watcher (py/rebuild_on_completion.sh). Publishing under the same
-lock as the build means no other rebuild can rewrite dashboard/, the figures or
-the weekly CSVs between this build's validation and its commit; before, the
-publish ran after the lock was released and could commit a mix of two builds.
+(run_all_countries.sh) and the heartbeat's checkpoints (py/run_heartbeat.sh).
+Publishing under the same lock as the build means no other rebuild can rewrite
+dashboard/, the figures or the weekly CSVs between this build's validation and
+its commit; before, the publish ran after the lock was released and could
+commit a mix of two builds.
 
 If the rebuild fails (including the structural validator), data/ and
 reference/ are still published and the dashboard is not, so the live page keeps
