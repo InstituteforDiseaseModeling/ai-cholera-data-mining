@@ -27,11 +27,18 @@ from an earlier pipeline run, so that column read COMPLETED for all 40 while the
 current re-run had finished four.
 
 Sources:
-  reference/run_manifest.csv                        run state, timings, deltas
-  data/{ISO}/search_log_agent_{1..7}.txt            which agents actually ran
+  reference/run_manifest.csv                        the current cycle: agents run this cycle
+  reference/run_manifest*.csv                       last run (full cycles and recency passes)
+  data/{ISO}/search_log_agent_{1..7}.txt            agents that ran in an earlier cycle
   data/{ISO}/search_report.txt                      evidence of a full pass
   reference/effective_surveillance_recency.csv      last observation / positive
   data/{ISO}/cholera_data_ai.csv, metadata_ai.csv   current data description
+
+Nothing is read from file modification times: a checkout, a copy or a backup
+rewrites them, so they date the file, not the run.
+
+It also patches the dashboard's computed figures (<!--STAT:...--> spans) from
+py/coverage_stats.py, and fails if they cannot be computed.
 
 Everything is scoped under .cs-wrap and prefixed cs- so the fragment cannot
 disturb the production dashboard's own styles or scripts.
@@ -42,7 +49,7 @@ Usage:
 
 import collections
 import csv
-import json
+import os
 import re
 import subprocess
 import sys
@@ -52,6 +59,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "py"))
+import coverage_stats  # noqa: E402  (the computed STAT figures and the recency file)
 import scope  # noqa: E402  (mosaic_isos() for the table, pilot_isos() for the pilot section)
 from stamp_figure_versions import pilot_figure_version  # noqa: E402
 
@@ -61,7 +69,8 @@ MARK_START = "<!-- COUNTRY-STATUS:START -->"
 MARK_END = "<!-- COUNTRY-STATUS:END -->"
 PILOT_START = "<!-- PILOT-COUNTRIES:START -->"
 PILOT_END = "<!-- PILOT-COUNTRIES:END -->"
-PILOT_REF = ROOT / "reference" / "pilot"
+CYCLE_MANIFEST = ROOT / "reference" / "run_manifest.csv"   # the current full cycle
+COMPLETED = {"done", "done_noyield"}
 # Pilot countries whose data must not be used: (warning, reason), shown at the
 # top of the country's note in the pilot section. Remove an entry when the
 # country's data are fit to use.
@@ -96,23 +105,24 @@ COLUMNS = [
      "The 40 MOSAIC framework countries. Data collection is restricted to "
      "these; no others are processed.", ""),
     ("Pipeline state", "num",
-     "<b>Complete</b> means all seven agents have run for this country and it "
-     "passed its validation gate — true of all 40. The line beneath "
-     "describes the current refresh cycle: <i>running now</i>, <i>refreshed "
-     "this cycle</i>, <i>refreshing, n of 7</i> (interrupted part-way; "
-     "everything collected is kept and it resumes rather than restarting), or "
-     "<i>awaiting refresh</i> (not yet revisited, existing data stands). "
-     "Sorts by refresh progress, not alphabetically.", ""),
+     "<b>Complete</b> means all seven agents have written their search logs "
+     "for this country and the quality audit has written its report. The line "
+     "beneath describes the current refresh cycle: <i>running now</i>, "
+     "<i>refreshed this cycle</i>, <i>refreshing, n of 7</i> (interrupted "
+     "part-way; everything collected is kept and it resumes rather than "
+     "restarting), <i>refresh attempt failed</i>, or <i>awaiting refresh</i> "
+     "(not yet revisited, existing data stands). Sorts by refresh progress, "
+     "not alphabetically.", ""),
     ("Agents run", "num",
      "The seven search agents in order. <b>Green</b> ran in the current "
      "refresh; <b>grey</b> ran in an earlier cycle, so the work exists but is "
      "not recent; <b>outline</b> has never run. Hover a square for that "
      "agent's role.", ""),
     ("Last run", "text",
-     "When the pipeline last finished working on this country, and in green "
-     "the number of observations that run added. Where a country has not been "
-     "revisited in the current cycle this is the date of its previous full "
-     "pass, which has no recorded delta.", ""),
+     "When the pipeline last finished a run for this country (a full "
+     "seven-agent pass or a recency pass, from the run manifests), and in "
+     "green the number of observations that run added. A dash means no run is "
+     "recorded.", ""),
     ("Last observation", "text",
      "End date of the most recent observation on file, from any source. Hover "
      "a value for the most recent observation that reported at least one "
@@ -120,10 +130,11 @@ COLUMNS = [
      "absence makes a country look current when nothing positive has been "
      "measured for a long time.", "cs-tip-right"),
     ("Current data", "num",
-     "Observations and distinct cited sources now held in the AI layer, and "
-     "the period they span. This is the AI enhancement only; it sits alongside "
-     "the JHU and WHO baseline data rather than replacing it. Sorts by "
-     "observation count.", "cs-tip-right"),
+     "Observations and registered sources (rows of cholera_data_ai.csv and "
+     "metadata_ai.csv) now held in the AI layer, and the period they span. "
+     "This is the AI enhancement only; it sits alongside the JHU and WHO "
+     "baseline data rather than replacing it. Sorts by observation count.",
+     "cs-tip-right"),
 ]
 
 FRAGMENT_CSS = """
@@ -157,6 +168,8 @@ FRAGMENT_CSS = """
 .cs-wrap .cs-iso { font-weight:600; }
 .cs-wrap .cs-dt { color:#6b6b6b; font-variant-numeric:tabular-nums; font-size:.86rem; }
 .cs-wrap .cs-desc { font-size:.86rem; }
+.cs-wrap .cs-table:not(.cs-pilot-table) td.cs-desc { white-space:normal; min-width:9rem; }
+.cs-scroll { overflow-x:auto; }
 .cs-wrap .cs-delta { color:#12602c; font-weight:600; }
 .cs-wrap .cs-table th .cs-delta { text-transform:none; letter-spacing:0; }
 .cs-wrap .cs-pill { display:inline-block; padding:.05rem .45rem; border-radius:10px;
@@ -180,8 +193,9 @@ FRAGMENT_CSS = """
 """
 
 # Bound to the 40-country .cs-table only, so it cannot interfere with the
-# dashboard's own sortTable() or with the pilot table's row groups. Values come from each cell's data-sort attribute, so display
-# formatting (green deltas, agent squares, "n of 7") never affects ordering.
+# dashboard's other tables or with the pilot table's row groups. Values come
+# from each cell's data-sort attribute, so display formatting (green deltas,
+# agent squares, "n of 7") never affects ordering.
 # Without JS the table still renders in its default order: running, then
 # refreshed, then partially refreshed, then awaiting.
 SCRIPT = """
@@ -230,45 +244,67 @@ def count_rows(path):
     return len(read_csv(path))
 
 
-def agents_run(iso, cycle_start):
+def agents_run(iso, cycle_row):
     """State of each of the seven agents: 'now' | 'prev' | 'never'.
 
-    Measured against the start of the current re-run cycle, not the country's
-    last manifest row. When the account spend limit is exhausted the runner is
-    refused in about three seconds per country, which still writes a manifest
-    row; measuring from that row reported zero agents for countries that had in
-    fact completed five before being cut off.
+    'now' comes from the country's row in the current cycle's manifest
+    (reference/run_manifest.csv): all seven for a completed run, the first K
+    for incomplete_Kof7. A refused or failed attempt adds none, so a spend
+    limit that turns a country away in three seconds does not mark it run.
 
-    'prev' means the log exists from an earlier cycle. All 40 countries have all
-    seven, so an empty row would mislead - the work is there, just not recent.
-
-    Legacy renames (search_log_agent_N_legacy_*.txt) keep their old mtime, so
-    matching the exact canonical name means seven distinct agents must each have
-    run, not that seven files of some kind exist.
+    'prev' means the canonical log (search_log_agent_{k}.txt) exists from an
+    earlier cycle. Only the exact canonical names count: legacy renames
+    (search_log_agent_N_legacy_*.txt) and recency-pass logs are not agents of
+    a full pass.
     """
+    status = (cycle_row or {}).get("status", "")
+    m = re.fullmatch(r"incomplete_([0-7])of7", status)
+    n_now = 7 if status in COMPLETED else int(m.group(1)) if m else 0
     out = []
     for k in range(1, 8):
-        f = ROOT / "data" / iso / f"search_log_agent_{k}.txt"
-        if not f.exists():
-            out.append("never")
-        elif cycle_start and f.stat().st_mtime > cycle_start:
+        if k <= n_now:
             out.append("now")
-        else:
+        elif (ROOT / "data" / iso / f"search_log_agent_{k}.txt").exists():
             out.append("prev")
+        else:
+            out.append("never")
     return out
 
 
-def last_full_pass(iso):
-    """When this country last had a complete seven-agent pass, from its files."""
+def has_full_pass(iso):
+    """All seven canonical agent logs and the quality audit's report exist."""
     d = ROOT / "data" / iso
-    stamps = [(d / f"search_log_agent_{k}.txt").stat().st_mtime
-              for k in range(1, 8) if (d / f"search_log_agent_{k}.txt").exists()]
-    rep = d / "search_report.txt"
-    if rep.exists():
-        stamps.append(rep.stat().st_mtime)
-    if len(stamps) < 8:                      # not a full set plus a report
-        return None
-    return datetime.fromtimestamp(max(stamps))
+    return (d / "search_report.txt").exists() and all(
+        (d / f"search_log_agent_{k}.txt").exists() for k in range(1, 8))
+
+
+def _int(v):
+    try:
+        return int(v or 0)
+    except ValueError:
+        return 0
+
+
+def productive(r):
+    """A run that did something: it completed, or it changed the data. An
+    exhausted spend limit refuses each country in about three seconds and still
+    writes a manifest row; that is not a run."""
+    return (r.get("status") in COMPLETED
+            or _int(r.get("rows_after")) != _int(r.get("rows_before"))
+            or _int(r.get("sources_after")) != _int(r.get("sources_before")))
+
+
+def last_runs():
+    """{iso: latest productive row} across every reference/run_manifest*.csv:
+    the full cycles and the recency passes, by finish time."""
+    best = {}
+    for path in sorted((ROOT / "reference").glob("run_manifest*.csv")):
+        for r in read_csv(path):
+            iso = r.get("iso")
+            if iso and productive(r) and \
+                    (r.get("finished") or "") > (best.get(iso, {}).get("finished") or ""):
+                best[iso] = r
+    return best
 
 
 def data_span(iso):
@@ -294,74 +330,47 @@ def active_countries():
 
 def run_context():
     """Manifest-derived state shared by the MOSAIC table and the pilot section."""
-    manifest = read_csv(ROOT / "reference" / "run_manifest.csv")
-    run, productive = {}, {}
-    for r in manifest:
+    cycle = {}
+    rows = read_csv(CYCLE_MANIFEST)
+    for r in rows:
         iso = r.get("iso")
-        if not iso:
-            continue
-        run[iso] = r                         # last row per country wins
-        # "Last run" must mean a run that did something. An exhausted spend
-        # limit refuses each country in about three seconds and still writes a
-        # manifest row; showing that makes an untouched country look freshly
-        # processed.
-        try:
-            moved = int(r.get("rows_after") or 0) != int(r.get("rows_before") or 0)
-        except ValueError:
-            moved = False
-        if r.get("status") == "done" or moved:
-            productive[iso] = r
-
-    starts = [r.get("started") for r in manifest if r.get("started")]
-    cycle_start = None
-    if starts:
-        try:
-            cycle_start = datetime.strptime(min(starts), "%Y-%m-%d %H:%M:%S").timestamp()
-        except ValueError:
-            cycle_start = None
-    return {"run": run, "productive": productive, "active": active_countries(),
-            "cycle_start": cycle_start}
+        if iso and (r.get("finished") or "") >= (cycle.get(iso, {}).get("finished") or ""):
+            cycle[iso] = r                   # the latest attempt this cycle
+    starts = sorted(r["started"] for r in rows if r.get("started"))
+    return {"cycle": cycle, "last": last_runs(), "active": active_countries(),
+            "cycle_start": starts[0][:10] if starts else ""}
 
 
 def status_row(iso, name, ctx, rec):
     """One country's pipeline state, agents, last run and AI-layer description."""
-    run, productive = ctx["run"], ctx["productive"]
-    active, cycle_start = ctx["active"], ctx["cycle_start"]
-    st = run.get(iso, {})
-    flags = agents_run(iso, cycle_start)
+    st = ctx["cycle"].get(iso, {})
+    flags = agents_run(iso, st)
     n_now = sum(1 for f in flags if f == "now")
-    had_full = last_full_pass(iso) is not None
 
     # The state describes the DATA and the qualifier the refresh. Calling a
     # country "Queued" implied it had never been processed, which was wrong
     # for all 40 of them.
-    if had_full:
+    if has_full_pass(iso):
         state, cls = "Complete", "ok"
     elif n_now:
         state, cls = "In progress", "warn"
     else:
         state, cls = "Not yet processed", "wait"
 
-    if iso in active:
+    if iso in ctx["active"]:
         qual, qcls = "running now", "run"
     elif n_now >= 7:
         qual, qcls = "refreshed this cycle", "ok"
     elif n_now:
         qual, qcls = f"refreshing, {n_now} of 7", "warn"
+    elif st.get("status") in ("failed", "timeout"):
+        qual, qcls = "refresh attempt failed", "warn"
     else:
         qual, qcls = "awaiting refresh", "wait"
 
-    last = productive.get(iso, {})
-    try:
-        delta = int(last.get("rows_after") or 0) - int(last.get("rows_before") or 0)
-    except ValueError:
-        delta = 0
-
+    last = ctx["last"].get(iso, {})
+    delta = _int(last.get("rows_after")) - _int(last.get("rows_before"))
     when = (last.get("finished") or "")[:16]
-    if not when:
-        lfp = last_full_pass(iso)
-        when = lfp.strftime("%Y-%m-%d") if lfp else ""
-        delta = 0
 
     lo, hi = data_span(iso)
     r = rec.get(iso, {}) or {}
@@ -378,13 +387,12 @@ def status_row(iso, name, ctx, rec):
         "manifest_status": st.get("status", ""),
     }
 
-def collect():
+def collect(ctx=None):
     """The 40 MOSAIC countries (scope.mosaic_isos()); pilots never appear here."""
-    cmap = json.loads((ROOT / "reference" / "country_mapping.json").read_text())["countries"]
-    ctx = run_context()
+    ctx = ctx or run_context()
     rec = {r["iso_code"]: r for r in
-           read_csv(ROOT / "reference" / "effective_surveillance_recency.csv")}
-    return [status_row(iso, cmap[iso].get("name", iso), ctx, rec) for iso in scope.mosaic_isos()]
+           coverage_stats.read_rows(coverage_stats.input_dir() / coverage_stats.RECENCY)}
+    return [status_row(iso, scope.country_name(iso), ctx, rec) for iso in scope.mosaic_isos()]
 
 
 def weekly_counts(iso):
@@ -407,14 +415,19 @@ def holdout_reasons(iso):
                                for r in rows).most_common()
 
 
-def collect_pilots():
+def collect_pilots(ctx=None):
     """Pilot countries that have been processed (data/{ISO}/ exists), in the
     order they were added (scope.pilot_order()). Coverage and recency come from
-    reference/pilot/, which analyze_effective_gaps.py writes for pilots instead
-    of the shared files."""
-    ctx = run_context()
-    rec = {r["iso_code"]: r for r in read_csv(PILOT_REF / "effective_surveillance_recency.csv")}
-    cov = {r["iso_code"]: r for r in read_csv(PILOT_REF / "effective_surveillance_gaps_coverage.csv")}
+    reference/pilot/ (the build's copy of it), which analyze_effective_gaps.py
+    writes for pilots instead of the shared files."""
+    ctx = ctx or run_context()
+    ref = coverage_stats.input_dir() / "pilot"
+    pilots = coverage_stats.pilots_with_data()
+    # A processed pilot without its coverage files is an error, not a blank row.
+    rec = {r["iso_code"]: r for r in coverage_stats.read_rows(ref / coverage_stats.RECENCY)} \
+        if pilots else {}
+    cov = {r["iso_code"]: r for r in coverage_stats.read_rows(ref / coverage_stats.EFFECTIVE)} \
+        if pilots else {}
     out = []
     for iso in scope.pilot_order():
         d = ROOT / "data" / iso
@@ -464,11 +477,12 @@ def agent_dots(flags):
     return f'<span class="cs-dots">{"".join(out)}</span>'
 
 
-def fragment(rows):
+def fragment(rows, cycle_start=""):
     """The self-contained table: css, intro, table, script."""
+    n_full = sum(1 for r in rows if r["state"] == "Complete")
     n_ref = sum(1 for r in rows if r["qual"] == "refreshed this cycle")
-    n_part = sum(1 for r in rows if r["qual"].startswith("refreshing"))
-    n_wait = sum(1 for r in rows if r["qual"] == "awaiting refresh")
+    n_part = sum(1 for r in rows if r["qual"] == "running now" or r["qual"].startswith("refreshing"))
+    n_wait = len(rows) - n_ref - n_part       # awaiting refresh, or a failed attempt to retry
     tot_obs = sum(r["obs"] for r in rows)
     tot_src = sum(r["sources"] for r in rows)
 
@@ -503,19 +517,23 @@ def fragment(rows):
             f'<td class="cs-desc" data-sort="{r["obs"]}">{desc}</td>'
             f'</tr>')
 
+    started = f" (started {cycle_start})" if cycle_start else ""
     return f"""<div class="cs-wrap">
 {FRAGMENT_CSS}
-<p class="cs-intro">All 40 countries have completed a full seven-agent pass. The
-current cycle is re-running them one at a time to add recent data and revisit
-historical sources; the qualifier beside each state shows how far that has got.
+<p class="cs-intro">{n_full} of {len(rows)} countries have completed a full
+seven-agent pass. A refresh cycle re-runs every country, one or more at a time,
+to add recent data and revisit historical sources; the qualifier beside each state
+shows how far the current cycle{started} has got.
 <b>{n_ref} refreshed, {n_part} in progress, {n_wait} awaiting refresh</b>
-&mdash; {tot_obs:,} observations from {tot_src:,} sources in total.</p>
+&mdash; {tot_obs:,} observations from {tot_src:,} registered sources in total.</p>
 <p class="cs-hint">Hover a column heading for what it means. Click to sort.</p>
+<div class="cs-scroll">
 <table class="cs-table">
 <thead><tr>{"".join(head)}</tr></thead>
 <tbody>
 {chr(10).join(body)}
 </tbody></table>
+</div>
 {SCRIPT}
 </div>"""
 
@@ -683,7 +701,7 @@ observation, including years held out of the typed series. Not yet suitable for 
 </div>"""
 
 
-def standalone_page(rows, pilot_html=""):
+def standalone_page(rows, pilot_html="", cycle_start=""):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -706,77 +724,16 @@ surveillance data across the 40 MOSAIC framework countries.</p>
 <div class="caveat"><b>This is an experimental pilot.</b> The AI-generated data
 have not been fully validated by human experts and may change as methods are
 refined. Verify independently before use.</div>
-{fragment(rows)}
+{fragment(rows, cycle_start)}
 {pilot_html}
 <footer>
 Generated {datetime.now(timezone.utc).astimezone():%Y-%m-%d %H:%M %Z} &middot;
 <a href="dashboard.html">Full dashboard</a> &middot;
-<a href="run_status.html">Live run status</a> &middot;
+<a href="run_status.html">Run status snapshot</a> &middot;
 <a href="https://github.com/InstituteforDiseaseModeling/ai-cholera-data-mining">Source and data</a>
 </footer>
 </div></body></html>
 """
-
-
-def live_stats():
-    """Figures the dashboard used to hard-code, computed from the data.
-
-    Every one of these was wrong on the published site: average coverage was
-    stated as 57.2% against an actual 81.5%, and the AI layer's contribution as
-    3.1% against an actual 23.7% of country-months - an eightfold
-    understatement of the project's own result. They are computed here so they
-    cannot drift again.
-    """
-    eff = read_csv(ROOT / "reference" / "effective_surveillance_gaps_coverage.csv")
-    base = read_csv(ROOT / "reference" / "baseline_surveillance_gaps_coverage.csv")
-    fnum = lambda r, k: float(r.get(k) or 0)
-    inum = lambda r, k: int(r.get(k) or 0)
-
-    s = {}
-    if eff:
-        n = len(eff)
-        tot = sum(inum(r, "total_months") for r in eff) or 1
-        s["eff_coverage"] = f'{sum(fnum(r, "percent_coverage") for r in eff) / n:.1f}%'
-        s["jhu_share"] = f'{100 * sum(inum(r, "months_jhu") for r in eff) / tot:.1f}%'
-        s["who_share"] = f'{100 * sum(inum(r, "months_who") for r in eff) / tot:.1f}%'
-        s["ai_share"] = f'{100 * sum(inum(r, "months_ai") for r in eff) / tot:.1f}%'
-        s["ai_only_share"] = f'{100 * sum(inum(r, "months_ai_only") for r in eff) / tot:.1f}%'
-        s["gt50"] = str(sum(1 for r in eff if fnum(r, "percent_coverage") > 50))
-        s["gt75"] = str(sum(1 for r in eff if fnum(r, "percent_coverage") > 75))
-        s["zero_cov"] = str(sum(1 for r in eff if fnum(r, "percent_coverage") == 0))
-        s["top5"] = "".join(
-            f"<li>{r['country']} ({r['iso_code']}): {fnum(r, 'percent_coverage'):.1f}%</li>"
-            for r in sorted(eff, key=lambda r: -fnum(r, "percent_coverage"))[:5])
-        ago = [r for r in eff if r["iso_code"] == "AGO"]
-        if ago:
-            s["ago_coverage"] = f'{fnum(ago[0], "percent_coverage"):.1f}%'
-    if base:
-        m = sum(fnum(r, "percent_coverage") for r in base) / len(base)
-        s["baseline_coverage"] = f"{m:.1f}%"
-        s["baseline_missing"] = f"{100 - m:.1f}%"
-        s["baseline_zero_cov"] = str(
-            sum(1 for r in base if fnum(r, "percent_coverage") == 0))
-
-    # WHO baseline extent, so "2023-2025" cannot go stale again.
-    # The 40 MOSAIC countries only (scope.mosaic_isos()), not every data/* dir.
-    lo, hi = "9999", "0000"
-    for iso in scope.mosaic_isos():
-        f = ROOT / "data" / iso / "cholera_data_who.csv"
-        if not f.exists():
-            continue
-        for r in read_csv(f):
-            for k in ("TL", "TR"):
-                v = (r.get(k) or "")[:10]
-                if len(v) == 10:
-                    lo, hi = min(lo, v), max(hi, v)
-    if lo != "9999":
-        s["who_range"] = f"{lo[:4]}–{hi[:4]}"
-
-    s["source_count"] = str(sum(
-        1 for line in (ROOT / "reference" / "priority_sources.txt").read_text().splitlines()
-        if line[:1].isalnum()))
-    s["generated"] = f"{datetime.now(timezone.utc).astimezone():%Y-%m-%d %H:%M %Z}"
-    return s
 
 
 def patch_stats(html, stats):
@@ -798,18 +755,25 @@ def patch_stats(html, stats):
     return out, n
 
 
-def inject(frag, pilot_html=None):
+def write_atomic(path, text):
+    """Write through a temp file and rename, so a reader (or a commit) never
+    sees a half-written page."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def inject(frag, pilot_html=None, stats=None):
     """Replace the marked regions of the production dashboard: the country
     table (COUNTRY-STATUS) and the pilot section (PILOT-COUNTRIES, created
-    directly below the table on first use)."""
+    directly below the table on first use), and patch the computed figures.
+    Raises SystemExit if the page or its markers are missing."""
     if not DASHBOARD.exists():
-        print(f"  skipped: {DASHBOARD.relative_to(ROOT)} not found")
-        return False
-    html = DASHBOARD.read_text()
+        raise SystemExit(f"{DASHBOARD.relative_to(ROOT)} not found")
+    html = DASHBOARD.read_text(encoding="utf-8")
     if MARK_START not in html or MARK_END not in html:
-        print(f"  skipped: markers not found in {DASHBOARD.relative_to(ROOT)}; "
-              f"add {MARK_START} / {MARK_END} around the table")
-        return False
+        raise SystemExit(f"markers not found in {DASHBOARD.relative_to(ROOT)}; "
+                         f"add {MARK_START} / {MARK_END} around the table")
     # Plain string splice, not re.sub: the fragment's script contains "▲",
     # which re.sub parses as a replacement-template escape and rejects with
     # "bad escape \u".
@@ -826,30 +790,37 @@ def inject(frag, pilot_html=None):
             k = new.index(MARK_END) + len(MARK_END)
             new = new[:k] + "\n" + block + new[k:]
 
-    stats = live_stats()
+    stats = coverage_stats.live_stats() if stats is None else stats
     new, n_stats = patch_stats(new, stats)
+    unpatched = sorted(k for k in set(re.findall(r"<!--STAT:(\w+)-->", new)) if k not in stats)
+    if unpatched:
+        raise SystemExit(f"no computed value for STAT span(s): {', '.join(unpatched)}")
 
     if new == html:
         print("  dashboard unchanged")
         return False
-    tmp = DASHBOARD.with_suffix(".tmp")
-    tmp.write_text(new)
-    tmp.replace(DASHBOARD)
+    write_atomic(DASHBOARD, new)
     print(f"  injected into {DASHBOARD.relative_to(ROOT)}  "
           f"({n_stats} computed figures patched)")
     return True
 
 
 def main():
-    rows = collect()
-    prows = collect_pilots()
-    frag = fragment(rows)
+    try:
+        stats = coverage_stats.live_stats()
+        ctx = run_context()
+        rows = collect(ctx)
+        prows = collect_pilots(ctx)
+    except coverage_stats.StatsError as e:
+        print(f"ERROR: the dashboard's computed figures cannot be produced: {e}", file=sys.stderr)
+        return 1
+    frag = fragment(rows, ctx["cycle_start"])
     pilot_html = pilot_fragment(prows, pilot_figure_version())
     OUT_PAGE.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PAGE.write_text(standalone_page(rows, pilot_html))
+    write_atomic(OUT_PAGE, standalone_page(rows, pilot_html, ctx["cycle_start"]))
     print(f"Wrote {OUT_PAGE.relative_to(ROOT)}  ({len(rows)} countries, "
           f"{len(prows)} pilot: {' '.join(r['iso'] for r in prows) or 'none'})")
-    inject(frag, pilot_html)
+    inject(frag, pilot_html, stats)
     return 0
 
 
