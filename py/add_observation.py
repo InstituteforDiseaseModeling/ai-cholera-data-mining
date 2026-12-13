@@ -35,6 +35,15 @@ Register a source, then add observations against it:
         --confidence 0.9 --surveillance operational \\
         --quote "no cholera cases were reported in Ethiopia in January-February"
 
+    python py/add_observation.py add-presence ETH --source-index 18 \\
+        --location "AFR::ETH::Amhara" --tl 2026-03-01 --tr 2026-03-31 \\
+        --confidence 0.6 --quote "cholera cases were reported in Amhara in March"
+
+A zero (sCh = 0) is written only by add-zero, which records the evidence label
+the weekly builder reads; `add --sch 0` is refused. The row rules themselves
+live in py/data_rules.py, shared with py/revise_observation.py,
+py/repair_data_integrity.py and py/validate_quality.py.
+
 Exit codes: 0 written, 1 rejected by validation, 2 usage error.
 """
 
@@ -55,43 +64,17 @@ REF = ROOT / "reference"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scope  # noqa: E402  (MOSAIC + named pilot countries, per-country settings)
-
-DATA_COLUMNS = [
-    "Index", "Location", "TL", "TR", "deaths", "sCh", "cCh", "CFR",
-    "reporting_date", "source_index", "source", "confidence_weight",
-    "processing_notes", "source_database",
-]
-META_COLUMNS = [
-    "Index", "Source", "URL", "Description", "Date_Range", "Data_Type", "Status",
-    "Reliability_Level", "Validation_Status", "Search_Technique",
-    "Language_Original", "Citation_Depth", "Cross_References",
-    "Discovery_Method", "source_database",
-]
-# Evidence labels that may back a ZERO row. "Surveillance_Gap" is deliberately
-# NOT here: a gap means nobody was looking, which is missing data, not absence
-# of disease. py/build_weekly_timeseries.py collapses any non-documented zero to
-# inferred_zero with sCh=0, so admitting Surveillance_Gap would emit a confirmed
-# "0 cases" for periods with no surveillance at all - the exact false negative
-# the zero-transmission-validator agent exists to prevent.
-ZERO_EVIDENCE = ["Documented_Absence", "Inferred_Absence"]
-ZERO_EVIDENCE_REJECTED = {
-    "Surveillance_Gap": (
-        "a surveillance gap is missing data, not a zero. Nobody was looking, so "
-        "there is no evidence either way. Record it in cholera_presence_ai.csv "
-        "or in your search log and leave the period genuinely empty; writing "
-        "sCh=0 tells the model the disease was absent when it was merely unobserved."
-    ),
-}
-RELIABILITY_WEIGHT = {1: (0.9, 1.0), 2: (0.7, 0.9), 3: (0.3, 0.6), 4: (0.1, 0.3)}
-
-# Schema of data/{ISO}/cholera_presence_ai.csv - cholera confirmed present but
-# no count available. Mandated by the agent definitions and the search protocol,
-# but until now writable only as a side effect of py/repair_data_integrity.py,
-# which left agents with an instruction they could not follow.
-PRESENCE_COLUMNS = [
-    "Location", "TL", "TR", "evidence", "source_index", "source",
-    "confidence_weight", "processing_notes", "source_database", "moved_from_row",
-]
+# Column lists, zero-evidence labels and reliability bands are defined once in
+# py/data_rules.py and re-exported here, because other tools import them from
+# this module.
+from data_rules import (  # noqa: E402,F401
+    CONFIDENCE_MAX, CONFIDENCE_MIN, DATA_COLUMNS, META_COLUMNS,
+    PRESENCE_COLUMNS, PRESENCE_EVIDENCE, PRESENCE_NON_REPORTING_RE,
+    RELIABILITY_WEIGHT, ZERO_EVIDENCE, ZERO_EVIDENCE_REJECTED,
+    confidence_ceiling, format_cfr, format_confidence,
+    prohibited_location_token, reliability_level, row_violations,
+    url_match_key,
+)
 
 
 def die(msg, code=1):
@@ -180,10 +163,6 @@ def save(path, rows, fields):
     tmp.replace(path)
 
 
-def mosaic_isos():
-    return set(scope.mosaic_isos())
-
-
 def check_scope(iso):
     if not scope.in_scope(iso):
         die(f"{iso} is not one of the 40 MOSAIC framework countries or a named "
@@ -203,9 +182,31 @@ def zero_policy_none(iso):
 
 def parse_d(s, field):
     try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s or ""):
+            raise ValueError
         return datetime.strptime(s, "%Y-%m-%d").date()
     except (ValueError, TypeError):
         die(f"{field}={s!r} must be YYYY-MM-DD", code=2)
+
+
+def confidence_arg(text):
+    """argparse type for --confidence: a number in 0.1-1.0, or a clean usage
+    error (exit 2) instead of a ValueError traceback."""
+    try:
+        v = float(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a number; give a weight such as 0.8")
+    if not CONFIDENCE_MIN <= v <= CONFIDENCE_MAX:
+        raise argparse.ArgumentTypeError(
+            f"{v:g} is outside {CONFIDENCE_MIN}-{CONFIDENCE_MAX}")
+    return v
+
+
+def source_level(entry):
+    """(level, label) of a metadata entry's Reliability_Level."""
+    txt = (entry.get("Reliability_Level") or "").strip()
+    return reliability_level(txt), txt
 
 
 def cmd_register_source(a):
@@ -219,10 +220,24 @@ def cmd_register_source(a):
 def _register_source_locked(a, path):
     rows, fields = load(path, META_COLUMNS)
 
-    for r in rows:
-        if a.url and (r.get("URL") or "").strip() == a.url.strip():
-            print(f"EXISTS index={r['Index']} (same URL already registered)")
+    # Reuse an entry for the same URL. An exact match wins; otherwise URLs
+    # differing only in http/https, host case, a default port, a trailing
+    # slash or a #fragment count as the same source (data_rules.url_match_key).
+    # The new URL is not stored, and existing near-duplicate entries are left
+    # as they are.
+    if a.url and a.url.strip():
+        exact = [r for r in rows if (r.get("URL") or "").strip() == a.url.strip()]
+        key = url_match_key(a.url)
+        near = [r for r in rows if (r.get("URL") or "").strip()
+                and url_match_key(r.get("URL")) == key]
+        if exact or near:
+            r = (exact or near)[0]
+            how = ("same URL" if exact else "same URL up to http/https, host "
+                   "case, default port, trailing slash or #fragment")
+            print(f"EXISTS index={r['Index']} ({how} already registered)")
             print(f"  Source: {r.get('Source')}")
+            if not exact:
+                print(f"  Registered URL: {r.get('URL')}")
             return 0
 
     used = {int(r["Index"]) for r in rows if (r.get("Index") or "").strip().isdigit()}
@@ -245,7 +260,8 @@ def _register_source_locked(a, path):
     save(path, rows, fields)
     print(f"REGISTERED index={idx} in data/{a.iso}/metadata_ai.csv")
     print(f"  Source          : {a.name}")
-    print(f"  Reliability     : Level {a.reliability} -> confidence_weight {lo}-{hi}")
+    print(f"  Reliability     : Level {a.reliability} -> confidence_weight {lo}-{hi} "
+          f"(zero rows up to {confidence_ceiling(a.reliability, zero_row=True)})")
     print(f"  Use --source-index {idx} when adding observations.")
     return 0
 
@@ -276,107 +292,46 @@ def _append_row_locked(a, row, sch, deaths, cch, dpath):
     row["source"] = (src_entry.get("Source") or "").strip()
     row["source_database"] = "AI"
 
-    lvl = (src_entry.get("Reliability_Level") or "")
-    lo = hi = None
-    for n, (l, h) in RELIABILITY_WEIGHT.items():
-        if f"Level {n}" in lvl:
-            lo, hi = l, h
-    cw = float(a.confidence)
-    if not (0.1 <= cw <= 1.0):
-        die(f"--confidence {cw} outside 0.1-1.0")
-
-    # The reliability band is a CEILING, not a window.
-    #
-    # Treating it as a two-sided window deadlocks against the downgrade rules:
-    # a 20%-CFR row from a Level 1 WHO source must be capped at 0.7 by the CFR
-    # rule, but 0.7 sits below the Level 1 floor of 0.9, so no value satisfied
-    # both and the row could not be written at all. Claiming MORE confidence
-    # than the source tier justifies is the actual error; claiming less is
-    # always permissible and is exactly what the downgrade rules require.
-    if hi is not None and cw > hi and not a.force_confidence:
-        die(f"--confidence {cw} exceeds the ceiling for {lvl} ({hi}). A row "
-            f"cannot be more reliable than the source it cites.")
-    if lo is not None and cw < lo:
-        print(f"NOTE: confidence {cw} is below the usual {lvl} floor ({lo}) - "
-              f"recorded as a deliberate downgrade.")
-
-    tl, tr = parse_d(row["TL"], "--tl"), parse_d(row["TR"], "--tr")
-    if tl > tr:
-        die(f"TL {tl} is after TR {tr}")
-    today = date.today()
-    if tr > today:
-        die(f"TR {tr} is in the future (today {today}); surveillance data cannot "
-            f"describe a period that has not happened")
+    # Dates are checked here first only for a usage-style message (exit 2) on
+    # a malformed value; every rule is then applied by data_rules.row_violations.
+    parse_d(row["TL"], "--tl")
+    parse_d(row["TR"], "--tr")
     if row.get("reporting_date"):
-        rd = parse_d(row["reporting_date"], "--reporting-date")
-        if rd > today:
-            die(f"reporting_date {rd} is in the future")
-        if rd < tr:
-            die(f"reporting_date {rd} precedes TR {tr}")
+        parse_d(row["reporting_date"], "--reporting-date")
 
-    # Multi-year ZERO rows are mandated by the Agent 3 spec ("create ONE row for
-    # a multi-year absence, not year-by-year rows") and are exempted from the
-    # aggregation cap here, matching py/validate_quality.py. Only rows carrying
-    # COUNTS are aggregates whose confidence must be capped: a decade-long
-    # absence attested by one source is not an aggregate of anything.
-    is_zero_row = (sch == 0 and deaths == 0)
-    if (tr - tl).days > 760 and cw > 0.7 and not is_zero_row:
-        die(f"period spans {(tr - tl).days} days (>2 years) with confidence "
-            f"{cw}; CLAUDE.md caps multi-year aggregates at 0.7")
-
-    # Negative counts would subtract from national aggregates downstream.
-    for nm, v in (("sCh", sch), ("cCh", cch), ("deaths", deaths)):
-        if v is not None and v < 0:
-            die(f"--{nm.lower()} {v} is negative; counts cannot be below zero")
-
-    # These comparisons were gated on `sch > 0`, which skipped them exactly
-    # where they matter: sCh=0 with deaths=500 is impossible AND is read
-    # downstream as a documented absence - the precise false negative this
-    # tool exists to prevent.
-    if deaths is not None and sch is not None:
-        if deaths > sch:
-            extra = ("  A zero case count with deaths above zero is also read "
-                     "downstream as a documented absence." if sch == 0 else "")
-            die(f"deaths {deaths} exceeds sCh {sch}.{extra}")
-        if sch > 0:
-            implied = deaths / sch * 100
-            row["CFR"] = f"{implied:.2f}"
-            if sch >= 25 and implied > 15 and cw > 0.7:
-                die(f"implied CFR {implied:.1f}% exceeds 15% with confidence {cw}; "
-                    f"downweight to <=0.7 and document the context")
-    if cch is not None and sch is not None and cch > sch:
-        die(f"cCh {cch} exceeds sCh {sch}")
-    if deaths is not None and sch is None and cch is not None and deaths > cch:
-        die(f"deaths {deaths} exceeds cCh {cch} and no sCh was given")
-
-    check_location(row["Location"], a.iso)
-    # Pilot countries with zero_policy "none" (Nepal) take no zero rows of any
-    # kind: sentinel-site zeros and national-zero years would enter the series
-    # as evidence of absence. Record such periods in cholera_presence_ai.csv or
-    # the search log instead.
-    if zero_policy_none(a.iso) and sch is not None and sch == 0:
-        die(f"{a.iso} takes no zero rows (zero_policy none in "
-            f"reference/pipeline_countries.json). Record the period in "
-            f"data/{a.iso}/cholera_presence_ai.csv or the search log instead.")
+    cw = float(a.confidence)
+    row["confidence_weight"] = format_confidence(cw)
+    # CFR is computed from the row's own counts, never typed: deaths/sCh x 100,
+    # 0.0 for a zero row, blank when either count is missing.
+    row["CFR"] = format_cfr(sch, deaths)
     tag = scope.pilot_tag(a.iso)
     if tag and tag not in row["processing_notes"]:
         row["processing_notes"] = f"{tag} {row['processing_notes']}"
-    low = row["Location"].lower()
-    for tok in ("vaccination", "training", "demographics", "age_", "laboratory_",
-                "surveillance_", "population", "capacity", "ocv"):
-        if tok in low:
-            die(f"Location {row['Location']!r} looks like a non-geographic "
-                f"category (matched {tok!r}); CLAUDE.md prohibits these")
+
+    # One rule set for every writer (py/data_rules.py): location (country and
+    # prohibited non-geographic categories, matched as whole words), dates,
+    # integer counts and their arithmetic, the zero-row evidence label and the
+    # pilot no-zero rule, CFR, and confidence. The reliability band is a
+    # CEILING, not a window: claiming more confidence than the source tier
+    # justifies is the error, claiming less is always allowed (the multi-year
+    # and high-CFR caps require it). Zero rows use the absence scale (WHO 1.0,
+    # academic 0.9, government 0.8, inferred 0.7). There is no override.
+    problems = row_violations(row, a.iso, src_entry)
+    if problems:
+        die("row violates the data rules:\n  - " + "\n  - ".join(problems))
+    lvl, lvl_txt = source_level(src_entry)
+    if lvl and cw < RELIABILITY_WEIGHT[lvl][0]:
+        print(f"NOTE: confidence {cw:g} is below the usual {lvl_txt} floor "
+              f"({RELIABILITY_WEIGHT[lvl][0]}) - recorded as a deliberate downgrade.")
 
     rows, fields = load(dpath, DATA_COLUMNS)
+    key = ("Location", "TL", "TR", "sCh", "deaths", "cCh")
     for i, ex in enumerate(rows, start=2):
-        if ((ex.get("Location"), ex.get("TL"), ex.get("TR"), ex.get("sCh"),
-             ex.get("deaths")) == (row["Location"], row["TL"], row["TR"],
-                                   row["sCh"], row["deaths"])):
+        if all((ex.get(k) or "").strip() == (row.get(k) or "").strip() for k in key):
             die(f"identical row already present at line {i} "
-                f"(same location, period and counts). If this is independent "
-                f"corroboration, record it in that row's processing_notes "
-                f"instead of adding a duplicate.")
+                f"(same location, period, sCh, deaths and cCh). If this is "
+                f"independent corroboration, record it in that row's "
+                f"processing_notes instead of adding a duplicate.")
 
     used = {int(r["Index"]) for r in rows if (r.get("Index") or "").strip().isdigit()}
     # Never reuse the Index of a retracted row. py/revise_observation.py --delete
@@ -390,7 +345,6 @@ def _append_row_locked(a, row, sch, deaths, cch, dpath):
             used |= {int(t["Index"]) for t in csv.DictReader(fh)
                      if (t.get("Index") or "").strip().isdigit()}
     row["Index"] = str(max(used) + 1 if used else 1)
-    row["confidence_weight"] = f"{cw}"
 
     rows.append(row)
     save(dpath, rows, fields)
@@ -403,6 +357,12 @@ def _append_row_locked(a, row, sch, deaths, cch, dpath):
 
 
 def cmd_add(a):
+    if a.sch == 0:
+        die("--sch 0 records a zero-transmission period. Use `add-zero` with "
+            "--evidence Documented_Absence or Inferred_Absence and "
+            "--surveillance: it writes the canonical 'Evidence type:' label "
+            "that py/build_weekly_timeseries.py reads, without which a zero "
+            "cannot be told apart from missing data.")
     if a.sch is None and a.cch is None and a.deaths is None:
         die("a row needs at least one of --sch, --cch or --deaths. A source that "
             "confirms cholera was present but gives no numbers belongs in "
@@ -438,8 +398,9 @@ def cmd_add_zero(a):
     if zero_policy_none(a.iso):
         die(f"{a.iso} takes no zero rows (zero_policy none in "
             f"reference/pipeline_countries.json): no Documented_Absence or "
-            f"Inferred_Absence rows. Record the period in "
-            f"data/{a.iso}/cholera_presence_ai.csv or the search log instead.")
+            f"Inferred_Absence rows. Record the period in the search log "
+            f"instead (cholera_presence_ai.csv is only for cholera confirmed "
+            f"present).")
     if a.evidence in ZERO_EVIDENCE_REJECTED:
         die(f"--evidence {a.evidence} cannot back a zero row: "
             f"{ZERO_EVIDENCE_REJECTED[a.evidence]}")
@@ -463,7 +424,11 @@ def cmd_add_zero(a):
 
 
 def cmd_add_presence(a):
-    """Record cholera confirmed present with no usable count."""
+    """Record cholera confirmed present with no usable count.
+
+    Only that. A period nobody reported on is a surveillance gap: it goes in
+    the search log, never here, because the status page and gap analysis
+    read every presence record as cholera present."""
     check_scope(a.iso)
     if not a.quote.strip():
         die("--quote is mandatory: record what the source actually said")
@@ -481,6 +446,21 @@ def cmd_add_presence(a):
         if tr > date.today():
             die(f"TR {tr} is in the future")
         check_location(a.location, a.iso)
+        tok = prohibited_location_token(a.location)
+        if tok:
+            die(f"Location {a.location!r} names a non-geographic category "
+                f"({tok!r}); CLAUDE.md prohibits these")
+        cw = float(a.confidence)
+        lvl, lvl_txt = source_level(midx[si])
+        hi = confidence_ceiling(lvl)
+        if hi is not None and cw > hi + 1e-9:
+            die(f"--confidence {cw:g} exceeds the ceiling {hi:g} for a {lvl_txt} "
+                f"source; a record cannot be more reliable than its source")
+        if PRESENCE_NON_REPORTING_RE.search(a.quote):
+            print("NOTE: the quote mentions non-reporting or a surveillance gap. "
+                  "A presence record must assert that cholera WAS present; a "
+                  "period nobody reported on belongs in the search log.",
+                  file=sys.stderr)
 
         rows, fields = load(ppath, PRESENCE_COLUMNS)
         key = (a.location, a.tl, a.tr, si)
@@ -488,14 +468,18 @@ def cmd_add_presence(a):
             if (r.get("Location"), r.get("TL"), r.get("TR"),
                     r.get("source_index")) == key:
                 die("an identical presence record is already on file")
+        notes = (f"Source states: '{a.quote.strip()}' - cholera confirmed "
+                 f"present; no case count available.")
+        tag = scope.pilot_tag(a.iso)
+        if tag:
+            notes = f"{tag} {notes}"
         rows.append({
             "Location": a.location, "TL": a.tl, "TR": a.tr,
-            "evidence": "presence_confirmed_count_unknown",
+            "evidence": PRESENCE_EVIDENCE,
             "source_index": si,
             "source": (midx[si].get("Source") or "").strip(),
-            "confidence_weight": str(a.confidence),
-            "processing_notes": f"Source states: '{a.quote.strip()}' - cholera "
-                                f"confirmed present; no case count available.",
+            "confidence_weight": format_confidence(cw),
+            "processing_notes": notes,
             "source_database": "AI", "moved_from_row": "",
         })
         save(ppath, rows, fields)
@@ -536,10 +520,10 @@ def main():
     ad.add_argument("--cch", type=int, **common)
     ad.add_argument("--deaths", type=int, **common)
     ad.add_argument("--reporting-date", default="")
-    ad.add_argument("--confidence", required=True)
+    ad.add_argument("--confidence", required=True, type=confidence_arg,
+                    help="0.1-1.0, at most the cited source's reliability ceiling")
     ad.add_argument("--quote", required=True, help="exact source text")
     ad.add_argument("--note", default="", help="extra interpretation notes")
-    ad.add_argument("--force-confidence", action="store_true")
     ad.set_defaults(func=cmd_add)
 
     az = sub.add_parser("add-zero", help="add a validated zero-transmission period")
@@ -555,20 +539,23 @@ def main():
     az.add_argument("--surveillance", required=True,
                     choices=["operational", "partial", "disrupted", "unknown"])
     az.add_argument("--reporting-date", default="")
-    az.add_argument("--confidence", required=True)
+    az.add_argument("--confidence", required=True, type=confidence_arg,
+                    help="0.1-1.0; zero-row ceiling: Level 1 1.0, Level 2 0.9, "
+                         "Level 3 0.7, Level 4 0.3")
     az.add_argument("--quote", required=True)
     az.add_argument("--note", default="")
-    az.add_argument("--force-confidence", action="store_true")
     az.set_defaults(func=cmd_add_zero)
 
     pr = sub.add_parser("add-presence",
-                        help="record cholera present but with no usable count")
+                        help="record cholera confirmed present with no usable "
+                             "count (never a period that was not reported on)")
     pr.add_argument("iso")
     pr.add_argument("--source-index", required=True)
     pr.add_argument("--location", required=True)
     pr.add_argument("--tl", required=True)
     pr.add_argument("--tr", required=True)
-    pr.add_argument("--confidence", default="0.5")
+    pr.add_argument("--confidence", default=0.5, type=confidence_arg,
+                    help="0.1-1.0 (default 0.5), at most the source's ceiling")
     pr.add_argument("--quote", required=True)
     pr.set_defaults(func=cmd_add_presence)
 
