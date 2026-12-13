@@ -22,6 +22,12 @@ and the national evidence ladder.
                        split area, applied to each district in it (zero for an area
                        is zero in every part). Never placed in a week where the
                        district has a positive report.
+  Spreading  A multi-week total is spread in proportion to its province's weekly
+             series (method fourier_province_curve) wherever that series has
+             cases in the total's span, and along the seasonal template below
+             only where it has none. A residual for which the province's curve
+             leaves no week is listed in the unallocated file (status
+             unplaced), not placed.
   Seasonal   The district's own Fourier template where it has >= MIN_YEARS
   template   outbreak-years of weekly data; else its province's (from the
              province series' observed weeks, same rule); else the national one.
@@ -79,6 +85,9 @@ RECON_COLS = ["iso_code", "adm1_name", "year", "iso_week", "week_start", "provin
 UNALLOC_COLS = ["iso_code", "source_database", "Index", "Location", "TL", "TR", "sCh",
                 "deaths", "adm1_name", "status", "reason"]
 SEP = "||"   # unit key: adm1_name || adm2_name
+CURVE = "province_curve"   # method fourier_province_curve: spread along the province series
+UNPLACED_REASON = ("residual of a multi-week total: the province series has no cases in "
+                   "the weeks of its span the district leaves empty")
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +278,24 @@ def province_templates(iso):
     return out
 
 
+def province_weeks(iso):
+    """{adm1: {(year, week): sCh}}: every week of this run's province series."""
+    p = bpw.series_path(ADM1_ROOT, iso, f"cholera_adm1_weekly_{iso}.csv")
+    out = defaultdict(dict)
+    if p.exists():
+        with open(p, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r["sCh"] not in ("", None):
+                    out[r["adm1_name"]][(int(r["year"]), int(r["iso_week"]))] = float(r["sCh"])
+    return out
+
+
+def unplaced_rows(ediag, prov):
+    """Residuals the province's curve left no week for, as unallocated-file entries."""
+    return [(dict(r, sch=cases, deaths=deaths), prov, "unplaced", UNPLACED_REASON)
+            for r, cases, deaths in ediag.get("curve_unplaced", ())]
+
+
 def district_template(rows, prov_tmpl, national_template):
     weekly = [(r["tl"], r["tr"], r["sch"]) for r in rows
               if r["has_count"] and bpw._span(r) <= 7 and r["sch"] > 0]
@@ -442,7 +469,8 @@ def process_country_districts(iso, units, by_prov, al1, al2, national_template,
             n_area += 1
 
     prov_tmpls = province_templates(iso)
-    out, stats = {}, {}
+    parent = province_weeks(iso)
+    out, stats, unplaced = {}, {}, []
     for unit in sorted(per_unit):
         d = per_unit[unit]
         direct, part_rows = demote_named_siblings(d["direct"], d["part"], containment)
@@ -469,14 +497,16 @@ def process_country_districts(iso, units, by_prov, al1, al2, national_template,
             continue
         prov = unit.split(SEP, 1)[0]
         tinfo, n_yrs = district_template(direct + rollups, prov_tmpls.get(prov), national_template)
-        series, _ = bpw.run_engine(iso, unit_rows, tinfo)
+        series, ediag = bpw.run_engine(iso, unit_rows, tinfo, curve=(parent.get(prov, {}), CURVE))
         for e in series.values():
             e["evidence"] = bpw.evidence_of(e, direct + zeros, rollups)
-            e["template"] = tinfo[1]
+            e["template"] = CURVE if e["method"] == "fourier_" + CURVE else tinfo[1]
+        unplaced += unplaced_rows(ediag, prov)
         out[unit] = series
         stats[unit] = {"direct_rows": len(direct), "part_rows": len(part_rows),
                        "template": tinfo[1], "template_years": n_yrs}
-    return out, stats, unalloc, {"area_zero_rows": n_area, "netted": n_net}
+    return out, stats, unalloc, {"area_zero_rows": n_area, "netted": n_net,
+                                 "unplaced": unplaced}
 
 
 def overlay_kenya_linelist(out, units):
@@ -641,13 +671,15 @@ def main(argv=None):
             if res:
                 out, msg = res
                 print(f"  KEN [LOCAL ONLY]: {msg}")
-        write_outputs(iso, out, units, unalloc, out_root)
+        write_outputs(iso, out, units, unalloc + diag["unplaced"], out_root)
         n_pos = sum(1 for s in out.values() for e in s.values() if e["sch"] and e["sch"] > 0)
         n_obs = sum(1 for s in out.values() for e in s.values()
                     if e["method"] == "observed" and e["sch"] and e["sch"] > 0)
         print(f"  {iso}: {len(out)}/{len(units[iso])} districts with data, {n_pos} positive "
               f"district-weeks ({n_obs} reported weekly); {len(unalloc)} rows unallocated; "
-              f"{diag['area_zero_rows']} area-wide zero rows")
+              f"{diag['area_zero_rows']} area-wide zero rows; "
+              f"{len(diag['unplaced'])} residuals unplaced "
+              f"({sum(u[0]['sch'] for u in diag['unplaced']):,.1f} cases)")
         rows_iso = []
         for unit in sorted(units[iso]):
             s = out.get(unit, {})
