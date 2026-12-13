@@ -167,8 +167,8 @@ have a deaths figure.
   `reference/subnational/adm{1,2}_units.csv`. It reads its inputs strictly: a
   row with more fields than the header, a weekly file cut off part-way through a
   row, a missing column or text that is not UTF-8 also fails it. The unattended publishers
-  (`run_all_countries.sh`, `py/run_heartbeat.sh`, `py/rebuild_on_completion.sh`)
-  all go through `py/rebuild_dashboard.py`, which rebuilds and publishes in one
+  (`run_all_countries.sh`, `py/run_heartbeat.sh`)
+  both go through `py/rebuild_dashboard.py`, which rebuilds and publishes in one
   hold of the dashboard lock. After a failed rebuild it publishes the data but
   not the dashboard, so the live page keeps its last good version.
 - Queued rebuilds coalesce: under the lock, `update_dashboard.sh` skips a

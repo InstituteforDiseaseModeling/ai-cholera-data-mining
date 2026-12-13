@@ -23,26 +23,32 @@ Usage:
     python3 py/recency_prompt.py ETH collect --tag 20261116
     python3 py/recency_prompt.py ETH audit   --tag 20261116
     python3 py/recency_prompt.py --windows   --tag 20261116   # table of windows
+    python3 py/recency_prompt.py --windows   --tag 20261116 --no-freeze \
+        --recency /tmp/x/effective_surveillance_recency.csv  # dry run: writes nothing
 """
 import argparse
 import csv
 import json
 import sys
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RECENCY = ROOT / "reference" / "effective_surveillance_recency.csv"
 WINDOWS_DIR = ROOT / "reference"
+EPIWEEK_CALENDAR = ROOT / "reference" / "who_epiweek_calendar.json"
+sys.path.insert(0, str(ROOT / "py"))
+import scope  # noqa: E402
 
 
 def windows_path(tag):
     return WINDOWS_DIR / f"recency_windows_{tag}.csv"
 
 
-def compute_windows(end):
+def compute_windows(end, recency=RECENCY):
     out = {}
-    for r in csv.DictReader(open(RECENCY, newline="", encoding="utf-8")):
+    for r in csv.DictReader(open(recency, newline="", encoding="utf-8")):
         last = r.get("latest_observation") or ""
         if not last:
             continue
@@ -59,18 +65,21 @@ def compute_windows(end):
     return out
 
 
-def load_or_freeze_windows(tag, end):
+def load_or_freeze_windows(tag, end, recency=RECENCY, freeze=True):
     """Windows are frozen at the start of a pass.
 
     The recency file is regenerated after every country finishes, and a country's
     own new rows move its latest observation forward. Recomputing on a retry would
     shrink the window to nothing. So the first call writes
     reference/recency_windows_<tag>.csv and every later call reads it.
+    freeze=False (a dry run) computes the windows without writing the file.
     """
     p = windows_path(tag)
     if p.exists():
         return {r["iso"]: r for r in csv.DictReader(open(p, newline="", encoding="utf-8"))}
-    w = compute_windows(end)
+    w = compute_windows(end, recency)
+    if not freeze:
+        return {k: {c: str(v) for c, v in d.items()} for k, d in w.items()}
     with open(p, "w", newline="", encoding="utf-8") as fh:
         cols = ["iso", "country", "latest_observation", "latest_positive_observation",
                 "window_start", "window_end", "window_days"]
@@ -79,6 +88,49 @@ def load_or_freeze_windows(tag, end):
         for iso in sorted(w):
             wr.writerow(w[iso])
     return {k: {c: str(v) for c, v in d.items()} for k, d in w.items()}
+
+
+@lru_cache(maxsize=None)
+def who_feed_end():
+    """The last week end in any MOSAIC country's WHO baseline: how far the WHO
+    weekly feed reached when the baselines were last converted."""
+    ends = []
+    for iso in scope.mosaic_isos():
+        p = ROOT / "data" / iso / "cholera_data_who.csv"
+        if not p.exists():
+            continue
+        try:
+            with open(p, newline="", encoding="utf-8") as fh:
+                ends += [r["TR"][:10] for r in csv.DictReader(fh) if r.get("TR")]
+        except (OSError, csv.Error):
+            continue
+    return max(ends) if ends else None
+
+
+def who_epiweek(day):
+    """'WHO epi-week W of YYYY' for a YYYY-MM-DD date, from the WHO epi-week
+    calendar (reference/who_epiweek_calendar.json), or None if it is not there."""
+    try:
+        weeks = json.loads(EPIWEEK_CALENDAR.read_text())["weeks"]
+        d = date.fromisoformat(day)
+        for key, start in weeks.items():
+            s = date.fromisoformat(start)
+            if s <= d < s + timedelta(days=7):
+                year, wk = key.split("-")
+                return f"WHO epi-week {int(wk)} of {year}"
+    except (OSError, ValueError, KeyError, AttributeError):
+        return None
+    return None
+
+
+def who_feed_text():
+    """Where the WHO dashboard baseline ends, derived from the files themselves
+    rather than written into the prompt by hand (it went stale)."""
+    end = who_feed_end()
+    if not end:
+        return ""
+    wk = who_epiweek(end)
+    return f" (the WHO weekly feed as last converted reaches {end}" + (f", {wk}" if wk else "") + ")"
 
 
 def who_extent_text(iso):
@@ -124,10 +176,10 @@ TAGGING (mandatory): begin every --note you pass with "[RECENCY-{tag}]". Also pu
 the rows carrying this tag.
 
 DEDUP before every add:
-  - ./data/{iso}/cholera_data_who.csv is the WHO dashboard baseline, refreshed on 2026-11-16
-    (feed reaches WHO epi-week 42 of 2026). {who_extent} Do not re-enter WHO dashboard
-    weekly numbers as AI rows. A WHO AFRO bulletin or sitrep that restates the same week is a
-    duplicate; one that adds ADM1 detail, deaths, or weeks the dashboard lacks is not.
+  - ./data/{iso}/cholera_data_who.csv is the WHO dashboard baseline{who_feed_text()}.
+    {who_extent} Do not re-enter WHO dashboard weekly numbers as AI rows. A WHO AFRO
+    bulletin or sitrep that restates the same week is a duplicate; one that adds ADM1 detail,
+    deaths, or weeks the dashboard lacks is not.
   - Check ./data/{iso}/cholera_data_ai.csv for rows already covering the same period and
     location (grep by TL/TR; do not load very large files wholesale). Do not read
     ./data/{iso}/cholera_data_jhu.csv in full - it can be tens of thousands of rows, and JHU
@@ -244,10 +296,10 @@ def rw_collect_prompt(w, tag):
     s, e = w["window_start"], w["window_end"]
     return f"""RECENCY PASS {tag} - RELIEFWEB TOP-UP - {country} ({iso}). Stage: RWCOLLECT.
 
-WHY: the main recency collector for {iso} (log ./data/{iso}/search_log_recency_{tag}_agent1.txt)
-ran before the ReliefWeb API helper existed. reliefweb.int pages return HTTP 403 to fetch tools,
-so it could not read OCHA, UNICEF, Health Cluster, IFRC DREF, WHO and NGO sitreps there.
-Your job is to close exactly that hole - ReliefWeb only, same window.
+WHY: ReliefWeb holds most OCHA, UNICEF, Health Cluster, IFRC DREF, WHO and NGO sitreps, and
+reliefweb.int pages return HTTP 403 to fetch tools, so a collector that searched the web (log
+./data/{iso}/search_log_recency_{tag}_agent1.txt) can miss them. This stage sweeps ReliefWeb
+exhaustively through its API (py/reliefweb.py) - ReliefWeb only, same window.
 
 WINDOW (unchanged from the main pass): {s} to {e}.
 Read the main collector's log first: what it found, its dedup notes, and the ReliefWeb leads it
@@ -328,9 +380,15 @@ def main():
     ap.add_argument("--tag", required=True, help="pass tag, e.g. 20261116")
     ap.add_argument("--end", default=date.today().isoformat(), help="window end (default today)")
     ap.add_argument("--windows", action="store_true", help="print the frozen window table")
+    ap.add_argument("--recency", default=str(RECENCY),
+                    help="recency table to compute new windows from "
+                         "(default reference/effective_surveillance_recency.csv)")
+    ap.add_argument("--no-freeze", action="store_true",
+                    help="do not write reference/recency_windows_<tag>.csv if it does not "
+                         "exist yet; compute the windows only (dry runs)")
     a = ap.parse_args()
     end = datetime.strptime(a.end, "%Y-%m-%d").date()
-    w = load_or_freeze_windows(a.tag, end)
+    w = load_or_freeze_windows(a.tag, end, Path(a.recency), freeze=not a.no_freeze)
     if a.windows:
         for iso in sorted(w, key=lambda i: w[i]["window_start"]):
             r = w[iso]
