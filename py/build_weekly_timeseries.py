@@ -699,7 +699,7 @@ def _decumulate(rows):
     return out
 
 
-def process_country(iso, template_info, diag=None, presence=None):
+def process_country(iso, template_info, diag=None, presence=None, curve=None):
     """
     Build the national weekly time series dict for one country.
     Returns dict: {(iso_year, iso_week): entry_dict}
@@ -738,6 +738,15 @@ def process_country(iso, template_info, diag=None, presence=None):
     week is emitted where a presence row says cholera was there - the week is
     left absent. Zero weeks from documented or observed rows keep their value
     (py/validate_weekly_series.py counts them as INFO for the data lane).
+
+    curve (district builds only; build_district_weekly.py): ({(year, week):
+    cases} of the parent province's weekly series, label). An aggregate whose
+    span holds a positive parent week is spread in proportion to the parent's
+    weekly cases (method fourier_{label}) instead of the seasonal template; its
+    share of weeks taken by other rows is the parent's share there. A residual
+    left with no parent cases on its empty weeks is not placed but listed in
+    diag["curve_unplaced"] as (row, cases, deaths). National and province
+    builds pass no curve.
     """
     if diag is None:
         diag = {}
@@ -884,7 +893,16 @@ def process_country(iso, template_info, diag=None, presence=None):
                     continue
             diag["residual_skipped"] += 1
             continue
+        # A district total follows its province's weekly series where that
+        # series has cases in the span: KZN King Cetshwayo's 2000-2004 outbreak
+        # total, spread along a seasonal template, put 15,615 cases into each of
+        # 2002 and 2003, when the province had 10,724 and 761.
+        on_curve = curve is not None and any(curve[0].get(k, 0.0) > 0 for k in in_span)
+        method = f"fourier_{curve[1]}" if on_curve else f"fourier_{tmpl_method}"
+
         def tmpl(keys):
+            if on_curve:
+                return np.array([max(curve[0].get(k, 0.0), 0.0) for k in keys])
             return template[[min(w, 52) - 1 for _, w in keys]]   # clamp week 53 → 52
         # 3-day tolerance: an observed ISO week straddling Dec 31 belongs to
         # the calendar-year total it mostly falls in.
@@ -907,6 +925,8 @@ def process_country(iso, template_info, diag=None, presence=None):
         # count would vanish.
         if w_all.sum() > 0 and w_free.sum() > 0:
             share = w_free.sum() / w_all.sum()
+        elif on_curve:
+            share = 0.0   # the parent's cases in this span all fall in taken weeks
         else:
             share = (len(in_span) - len(taken)) / len(in_span)
         amount = r["sch"] * share - sum(merged[k]["sch"] for k in nested)
@@ -938,6 +958,13 @@ def process_country(iso, template_info, diag=None, presence=None):
         w_elig = tmpl(eligible)
 
         wt_sum = w_elig.sum()
+        if on_curve and wt_sum <= 0:
+            # The parent's cases in the span fall only in weeks this unit
+            # already reports (or reports as zero): the curve leaves no week
+            # for the residual. Hand it back rather than place it against the
+            # parent's series; the weeks stay empty.
+            diag.setdefault("curve_unplaced", []).append((r, residual, d_res))
+            continue
         weights = (np.ones(len(eligible)) / len(eligible)) if wt_sum <= 0 else w_elig / wt_sum
 
         # Confidence scales with the number of weeks being disaggregated.
@@ -950,7 +977,7 @@ def process_country(iso, template_info, diag=None, presence=None):
                                 min(d_res * float(wt), residual * float(wt))
                                 if d_res is not None else None,
                                 r["source"], r["conf"] * conf_factor,
-                                f"fourier_{tmpl_method}", (r["tl"], r["tr"]),
+                                method, (r["tl"], r["tr"]),
                                 (r["source"], r["chain_tl"]) if "chain_tl" in r else None)
 
     # ── Tier 3: inferred zeros ──────────────────────────────────────────────

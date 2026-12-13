@@ -647,8 +647,9 @@ def province_template(rows, national_template):
     return (nt, f"national_{nm}"), n_yrs
 
 
-def run_engine(iso, rows, template_info):
-    """process_country on one province's rows; returns the series without assumed_zero."""
+def run_engine(iso, rows, template_info, curve=None):
+    """process_country on one unit's rows; returns the series without assumed_zero.
+    curve: the parent's weekly series for district builds (see process_country)."""
     by_src = defaultdict(list)
     for r in rows:
         by_src[r["src_file"]].append(dict(r))
@@ -656,7 +657,7 @@ def run_engine(iso, rows, template_info):
     btw.load_national_rows = lambda _iso, src, _d: [dict(r) for r in by_src.get(src, [])]
     try:
         diag = {}
-        series = btw.process_country(iso, template_info, diag)
+        series = btw.process_country(iso, template_info, diag, curve=curve)
     finally:
         btw.load_national_rows = orig
     return {k: v for k, v in series.items() if v["method"] != "assumed_zero"}, diag
