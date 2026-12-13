@@ -243,7 +243,7 @@ other country's province and district outputs are unchanged.
 - Six province-years before 2012 where zones exceed the province by more than
   1.5x (Tshopo 2011: zones about 2,500, province 338). The province series
   ignores partial lists inside a province total (Part C of the casebook).
-- 196 district rows unallocated (96 composite, 100 unknown; 109 positive).
+- 197 district rows unallocated (96 composite, 100 unknown, 1 unplaced; 110 positive).
 
 ## Pilot, re-ranked for administrative districts
 
