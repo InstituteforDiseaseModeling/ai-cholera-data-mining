@@ -27,6 +27,11 @@ WARN
            annual row (WHO > JHU > AI, then confidence), or below 90% of its
            smallest. Annual rows run 1 Jan - 31 Dec with a positive count; JHU
            rows marked Primary: False are not used.
+INFO
+  presence per country, the zero weeks the builder keeps although presence
+           evidence overlaps them (documented_zero, observed or fourier weeks
+           with sCh 0; same presence rows as the ERROR check), by method. They
+           are for the data lane to review in the source rows.
 
 The rules are re-implemented here from the CSVs, not imported from the builder,
 so a builder bug cannot hide itself.
@@ -94,6 +99,7 @@ class Report:
     def __init__(self):
         self.found = defaultdict(list)   # (level, iso, what) -> examples
         self.order = []
+        self.presence_zero_weeks = {}    # iso -> zero weeks overlapping presence (INFO)
 
     def add(self, level, iso, what, example=""):
         k = (level, iso, what)
@@ -260,6 +266,26 @@ def check_series(iso, path, value_col, as_of, rep, presence=(), source_rows=()):
     return weeks
 
 
+def presence_info(iso, weeks, presence, rep):
+    """INFO: zero weeks other than inferred/assumed zeros that presence evidence
+    overlaps. The builder keeps their value; the count goes to the data lane."""
+    by_method, first = defaultdict(int), None
+    for (y, wk), w in sorted(weeks.items()):
+        if w["v"] != 0 or w["method"] in ("inferred_zero", "assumed_zero"):
+            continue
+        sun = w["mon"] + timedelta(6)
+        hit = next((p for p in presence if p[0] <= sun and p[1] >= w["mon"]), None)
+        if hit:
+            by_method[w["method"]] += 1
+            first = first or f"{y}-W{wk} {w['method']} vs {hit[2]} {hit[0]}..{hit[1]}"
+    if by_method:
+        n = sum(by_method.values())
+        rep.presence_zero_weeks[iso] = n
+        split = ", ".join(f"{m} {c}" for m, c in sorted(by_method.items()))
+        rep.add("INFO", iso, f"{n} zero week{'s' if n > 1 else ''} overlap presence "
+                f"evidence ({split})", first)
+
+
 def annual_check(iso, weeks, source_rows, as_of, rep):
     totals = defaultdict(float)
     for w in weeks.values():
@@ -294,8 +320,9 @@ def validate(isos, out_dir, data_dir=DATA_DIR, as_of=None):
         if not path.exists():
             rep.add("ERROR", iso, f"missing {path.name}")
             continue
-        src = national_rows(iso, data_dir)
-        weeks = check_series(iso, path, "sCh", as_of, rep, presence_rows(iso, data_dir), src)
+        src, presence = national_rows(iso, data_dir), presence_rows(iso, data_dir)
+        weeks = check_series(iso, path, "sCh", as_of, rep, presence, src)
+        presence_info(iso, weeks, presence, rep)
         if is_typed(iso):
             conf_path = out_dir / iso / f"cholera_weekly_confirmed_{iso}.csv"
             if conf_path.exists():
@@ -318,12 +345,16 @@ def main(argv=None):
         raise SystemExit(str(e))
     rep = validate(isos, args.out_dir, DATA_DIR,
                    date.fromisoformat(args.as_of) if args.as_of else None)
-    warns, errors = rep.lines("WARN"), rep.lines("ERROR")
+    infos, warns, errors = rep.lines("INFO"), rep.lines("WARN"), rep.lines("ERROR")
+    for i in infos:
+        print("INFO ", i)
     for w in warns:
         print("WARN ", w)
     for e in errors:
         print("ERROR", e)
-    print(f"\n{len(isos)} countries: {len(errors)} errors, {len(warns)} warnings")
+    pz = rep.presence_zero_weeks
+    print(f"\n{len(isos)} countries: {len(errors)} errors, {len(warns)} warnings; "
+          f"INFO: {sum(pz.values())} zero weeks overlap presence evidence in {len(pz)} countries")
     return 1 if errors else 0
 
 

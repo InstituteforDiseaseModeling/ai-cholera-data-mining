@@ -129,9 +129,28 @@ def test_inferred_or_assumed_zero_overlapping_presence_is_an_error(tmp_path):
         {"Location": "AFR::AGO", "TL": "2024-01-22", "TR": "2024-01-22"},           # 2024-W4
         {"Location": "AFR::ZMB", "TL": "2024-01-15", "TR": "2024-01-15"}])          # not AGO
     errors, _ = run(tmp_path)
-    # W2 is a documented zero (review list, not an error); W3 only meets the long row
+    # W2 is a documented zero (INFO, not an error); W3 only meets the long row
     assert errors == ["AGO: cholera_weekly_AGO.csv: assumed_zero week overlaps presence "
                       "evidence, e.g. 2024-W4 vs AFR::AGO 2024-01-22..2024-01-22"]
+
+
+def test_kept_zero_weeks_overlapping_presence_are_counted_as_info(tmp_path):
+    rows = CLEAN + [week(2024, 7, 0, "", "WHO", 1.0, "observed"),
+                    week(2024, 8, 0, "", "AI", 0.9, "documented_zero"),
+                    week(2024, 9, 0, "", "AI", 0.9, "documented_zero")]
+    series(tmp_path, rows)
+    rep = v.validate([ISO], tmp_path, tmp_path, AS_OF)
+    assert rep.lines("INFO") == [] and rep.presence_zero_weeks == {}
+    write_csv(tmp_path / ISO / "cholera_presence_ai.csv", PRESENCE_COLS, [
+        {"Location": "AFR::AGO::Luanda", "TL": "2024-01-10", "TR": "2024-01-10"},   # W2
+        {"Location": "AFR::AGO", "TL": "2024-02-14", "TR": "2024-02-27"},           # W7-W9
+        {"Location": "AFR::AGO::Bengo", "TL": "2023-01-01", "TR": "2024-12-31"}])   # > 366 days
+    rep = v.validate([ISO], tmp_path, tmp_path, AS_OF)
+    # W1 (12 cases) and W3 (inferred zero, only the long row) are not counted
+    assert rep.lines("ERROR") == [] and rep.presence_zero_weeks == {ISO: 4}
+    assert rep.lines("INFO") == [
+        "AGO: 4 zero weeks overlap presence evidence (documented_zero 3, observed 1), "
+        "e.g. 2024-W2 documented_zero vs AFR::AGO::Luanda 2024-01-10..2024-01-10"]
 
 
 def test_full_cfr_fourier_week_needs_a_full_cfr_source_row(tmp_path):

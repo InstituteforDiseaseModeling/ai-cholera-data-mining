@@ -311,12 +311,8 @@ def test_presence_vetoes_inferred_and_assumed_zeros_only(b):
     assert (2016, 31) not in s and (2016, 32) not in s                # short sub-national presence
     assert s[(2016, 20)]["method"] == "inferred_zero"                 # no presence that week
     assert (2018, 18) not in s and s[(2018, 17)]["method"] == "assumed_zero"
-    assert s[(2017, 5)]["method"] == "documented_zero"                # kept, listed for review
-    assert [k for k, _, _ in diag["presence_conflicts"]] == [(2017, 5)]
-    b.write_presence_review(ISO, diag["presence_conflicts"], b.test_data / "out")
-    assert (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
-    b.write_presence_review(ISO, [], b.test_data / "out")
-    assert not (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
+    assert s[(2017, 5)]["method"] == "documented_zero"                # kept (validator INFO)
+    assert diag["presence_zero_dropped"] == 6 and not hasattr(b, "write_presence_review")
 
 
 def test_rows_of_another_country_are_never_read(b):
