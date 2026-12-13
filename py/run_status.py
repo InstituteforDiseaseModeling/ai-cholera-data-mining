@@ -157,9 +157,13 @@ def collect():
         # run with --only (reference/pipeline_countries.json) is listed apart
         # so the page never reads "41/40".
         mosaic = set(scope.mosaic_isos())
-        st["done"] = sorted(i for i, s in last.items() if s == "done" and i in mosaic)
+        # done_noyield is complete too: every stage ran and found nothing new.
+        # The runner and the supervisor skip such a country; counting it here as
+        # not done made the page disagree with them.
+        finished = ("done", "done_noyield")
+        st["done"] = sorted(i for i, s in last.items() if s in finished and i in mosaic)
         st["attempted_not_done"] = sorted(i for i, s in last.items()
-                                          if s != "done" and i in mosaic)
+                                          if s not in finished and i in mosaic)
         st["pilots"] = {i: s for i, s in sorted(last.items()) if scope.is_pilot(i)}
         st["countries_done"] = len(st["done"])
     return st
