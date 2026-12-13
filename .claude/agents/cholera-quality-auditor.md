@@ -65,17 +65,18 @@ above 100% (it counted rows, not queries), or claimed rows it did not add.
 
 ## Step 3: measure the actual impact
 
+Recompute in a private folder. The shared files in `./reference/` belong to the
+runner, and other countries' agents read them while you work:
+
 ```bash
-python py/analyze_effective_gaps.py
+python py/analyze_effective_gaps.py --out-dir cache/{ISO}_gaps
+python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly --out-dir cache/{ISO}_gaps
 ```
 
 Then compare this country's row in
-`./reference/effective_surveillance_gaps_coverage.csv` against a baseline-only
-run to quantify what the AI layer contributed:
-
-```bash
-python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly
-```
+`cache/{ISO}_gaps/effective_surveillance_gaps_coverage.csv` against
+`cache/{ISO}_gaps/baselineonly_surveillance_gaps_coverage.csv` to quantify what
+the AI layer contributed.
 
 Report coverage before and after, gap periods closed, and `months_ai_only` - the
 count of country-months where the AI layer is the *only* source of information.

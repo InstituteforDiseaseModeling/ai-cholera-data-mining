@@ -32,7 +32,8 @@ extraction tooling, and the corroboration rules. This file tells you only what
 2. **Minimum 3 batches (60 queries) before you may stop**, no matter the yield.
    Stopping early is this pipeline's dominant failure mode.
 3. **A row needs a number.** A source confirming cholera occurred but giving no
-   count goes in `./data/{ISO}/cholera_presence_ai.csv`, never in
+   count goes in `./data/{ISO}/cholera_presence_ai.csv` (write it with
+   `python py/add_observation.py add-presence`), never in
    `cholera_data_ai.csv`: CLAUDE.md prohibits count-less rows there, and coverage
    analysis discards them, so they read as data while contributing none.
 4. **`python py/validate_quality.py {ISO}` must exit 0** before you report done.
@@ -86,7 +87,8 @@ via `add-zero` with `--evidence Documented_Absence` or `Inferred_Absence` and th
 correct `--surveillance` value.
 
 Where you establish that reporting failed, **do not write a zero row.** Record
-the finding in `./data/{ISO}/cholera_presence_ai.csv` and in your log, and state
+the finding in your search log (not in `cholera_presence_ai.csv`, which is only
+for cholera confirmed present), and state
 plainly in your summary that the gap is a surveillance gap. Leaving a gap
 honestly empty is a correct and valuable outcome. Filling it with a fabricated
 zero is the worst thing you could do, because it is indistinguishable from real

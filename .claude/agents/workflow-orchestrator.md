@@ -86,8 +86,8 @@ terms, candidate health-ministry domains, and cholera seasonality.
 version of this agent was told it had an "internal database of all 40 MOSAIC
 framework countries"; no such database existed, so every province list and
 ministry URL it produced was unverifiable model recall that varied between runs.
-`country_profiles.json` is that database, made real: 40 countries, 596
-first-level administrative units, 244 cities, 53 ministry domains, 15 languages.
+`country_profiles.json` is that database, made real: 40 countries, 608
+first-level administrative units, 244 cities, 55 ministry domains, 15 languages.
 
 **Pilot countries.** If the profile entry has a `country_notes` field (pilot
 countries listed in `reference/pipeline_countries.json`; currently Nepal NPL and
@@ -103,7 +103,7 @@ this country is outside the 40 and its rules differ:
   lists to use in place of WHO AFRO, Africa CDC and francophone/lusophone
   archives.
 - Agent 3 writes no zero rows for a pilot whose notes say so; brief it to
-  document absence evidence in its search log and `cholera_presence_ai.csv`.
+  document absence evidence where the notes direct (Nepal: its search log only).
 - If the notes say Agent 3 is **repurposed** (Bangladesh), do not brief it for
   zero-transmission validation. Brief it, with the same subagent type, to map
   the surveillance system year by year as the notes describe; it writes no
@@ -116,7 +116,8 @@ Then initialise:
 ```bash
 mkdir -p ./data/$ISO
 printf '=== AGENT 1 INITIALIZATION ===\nCountry: %s (%s)\nStart: %s\nStatus: INITIALIZED\n\n' \
-  "$COUNTRY_NAME" "$ISO" "$(date '+%Y-%m-%d %H:%M:%S')" > ./data/$ISO/search_log_agent_1.txt
+  "$COUNTRY_NAME" "$ISO" "$(date '+%Y-%m-%d %H:%M:%S')" >> ./data/$ISO/search_log_agent_1.txt
+# Append (>>), never truncate: a resumed run must not erase Agent 1's log.
 # The runner owns the dashboard. Do not run update_dashboard.sh: it rebuilds all
 # 40 weekly series and commits to git, so with countries running in parallel two
 # of them collide on .git/index.lock and on each other's output.
