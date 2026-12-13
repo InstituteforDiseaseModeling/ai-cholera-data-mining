@@ -168,7 +168,8 @@ FRAGMENT_CSS = """
 .cs-wrap .cs-iso { font-weight:600; }
 .cs-wrap .cs-dt { color:#6b6b6b; font-variant-numeric:tabular-nums; font-size:.86rem; }
 .cs-wrap .cs-desc { font-size:.86rem; }
-.cs-wrap .cs-table:not(.cs-pilot-table) td.cs-desc { white-space:normal; min-width:9rem; }
+.cs-wrap .cs-table:not(.cs-pilot-table) td.cs-desc { white-space:normal; min-width:8rem; }
+.cs-wrap .cs-nw { white-space:nowrap; }
 .cs-scroll { overflow-x:auto; }
 .cs-wrap .cs-delta { color:#12602c; font-weight:600; }
 .cs-wrap .cs-table th .cs-delta { text-transform:none; letter-spacing:0; }
@@ -498,8 +499,8 @@ def fragment(rows, cycle_start=""):
     for r in sorted(rows, key=sort_key):
         delta = (f'<small class="cs-delta" title="observations added by that run">'
                  f'+{r["delta"]:,}</small>' if r["delta"] > 0 else "")
-        desc = (f'{r["obs"]:,} observations &middot; {r["sources"]:,} sources'
-                + (f' &middot; {r["span"]}' if r["span"] else ""))
+        parts = [f'{r["obs"]:,} observations', f'{r["sources"]:,} sources', r["span"]]
+        desc = " &middot; ".join(f'<span class="cs-nw">{p}</span>' for p in parts if p)
         pos = (f' title="most recent observation reporting at least one case: '
                f'{r["last_positive"]}"' if r["last_positive"] else "")
         body.append(
