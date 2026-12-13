@@ -462,16 +462,27 @@ def _sum_subweekly(rows):
         kept.append(r)
         last_end = end
     dropped += len(rows) - len(by_span)
-    weeks = {}
+    weeks = defaultdict(list)
     for r in kept:
-        w = weeks.setdefault(_midpoint_week(r), {"sch": 0.0, "deaths": None, "confs": []})
-        w["sch"] += r["sch"]
-        if r["deaths"] is not None:
-            w["deaths"] = (w["deaths"] or 0.0) + r["deaths"]
-        w["confs"].append(r["conf"])
-    return ({k: {"sch": v["sch"], "deaths": v["deaths"],
-                 "conf": sum(v["confs"]) / len(v["confs"])} for k, v in weeks.items()},
+        weeks[_midpoint_week(r)].append(r)
+    return ({k: {"sch": sum(r["sch"] for r in rs), "deaths": sum_part_deaths(rs),
+                 "conf": sum(r["conf"] for r in rs) / len(rs)} for k, rs in weeks.items()},
             dropped)
+
+
+def sum_part_deaths(parts):
+    """
+    Deaths of a count built from several parts (days of a week, districts of a
+    province, increments of a chain): their sum when every part with cases
+    reports deaths, else None. A sum over only the parts that report deaths
+    would be read as the total's deaths (AGO Bengo 2025-03-07: 30 cases from 5
+    districts, 2 deaths from 2 of them). Parts without cases need no deaths;
+    when no part reports deaths at all the deaths are unknown.
+    """
+    known = [p["deaths"] for p in parts if p["deaths"] is not None]
+    if not known or any(p["deaths"] is None and (p["sch"] or 0) > 0 for p in parts):
+        return None
+    return sum(known)
 
 
 def _place(r):
@@ -538,10 +549,14 @@ def _decumulate(rows):
         nb = dict(b)
         nb["tl"] = a["tr"] + timedelta(days=1)
         nb["sch"] = inc
+        nb["deaths"] = None
         if b["deaths"] is not None and a["deaths"] is not None:
-            nb["deaths"] = max(b["deaths"] - a["deaths"], 0.0)
-        else:
-            nb["deaths"] = None
+            d_inc = max(b["deaths"] - a["deaths"], 0.0)
+            # Deaths reaching the increment's cases were updated on another
+            # schedule than the cases (CMR JHU 2024-10-28..11-24: 32 more cases,
+            # 50 more deaths), so they are not this increment's deaths.
+            if d_inc < inc:
+                nb["deaths"] = d_inc
         nb["span"] = (nb["tr"] - nb["tl"]).days
         # Rank by how specific the original statement was, not the derived
         # increment: CMR 1983's AI annual (4,534) became a May-Dec increment and
@@ -705,10 +720,11 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                 chain = [k for k in in_span if merged[k]["method"].startswith("fourier")
                          and same_chain(merged[k].get("_chain"))]
                 if chain:
+                    part = {"sch": r["sch"] / len(chain),
+                            "deaths": None if r["deaths"] is None else r["deaths"] / len(chain)}
                     for k in chain:
-                        merged[k]["sch"] += r["sch"] / len(chain)
-                        if r["deaths"] is not None:
-                            merged[k]["deaths"] = (merged[k]["deaths"] or 0.0) + r["deaths"] / len(chain)
+                        merged[k]["deaths"] = sum_part_deaths([merged[k], part])
+                        merged[k]["sch"] += part["sch"]
                     diag["increments_merged"] = diag.get("increments_merged", 0) + 1
                     continue
             diag["residual_skipped"] += 1
@@ -753,7 +769,14 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             continue
         d_res = None
         if r["deaths"] is not None:
+            # The residual's deaths are the total's share less the deaths finer
+            # rows placed, but never more than the residual cases at the total's
+            # own CFR. Finer rows often carry cases without deaths, and
+            # subtracting only their (absent) deaths left the whole death count on
+            # a small case residual: 261 fourier weeks at 100% CFR, TCD 1991 899
+            # cases / 899 deaths against AI observed weeks of 12,136 / 163.
             d_res = max(r["deaths"] * share - sum(merged[k]["deaths"] or 0.0 for k in nested), 0.0)
+            d_res = min(d_res, amount * r["deaths"] / r["sch"])
         residual = amount
         w_elig = tmpl(eligible)
 

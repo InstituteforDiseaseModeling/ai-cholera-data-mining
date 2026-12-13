@@ -141,3 +141,35 @@ def test_jhu_nonprimary_total_inside_longer_primary_is_dropped(b):
     assert s[(2002, 27)]["method"] == "observed" and s[(2002, 27)]["sch"] == 40
     total = year_total(s, 2002) + (s.get((2003, 1), {}).get("sch") or 0)
     assert total == pytest.approx(10004)
+
+
+def test_residual_deaths_scale_with_residual_cases(b):
+    # TCD 1991: weekly rows give most cases but no deaths; the annual's residual
+    # weeks must not carry the whole death count (they showed 100% CFR).
+    write(b.test_data, "ai", [row(f"2010-{m:02d}-{d:02d}", f"2010-{m:02d}-{d + 6:02d}", sch=100)
+                              for m in range(2, 11) for d in (1,)])
+    write(b.test_data, "jhu", [row("2010-01-01", "2010-12-31", sch=1000, deaths=100, notes=JHU_PRIMARY)])
+    s, _ = build(b)
+    fourier = [e for e in s.values() if e["method"].startswith("fourier")]
+    cases = sum(e["sch"] for e in fourier)
+    deaths = sum(e["deaths"] for e in fourier)
+    assert cases == pytest.approx(100, abs=1e-6)
+    assert deaths == pytest.approx(10, abs=1e-6)          # residual cases x the annual's 10% CFR
+    assert all(e["deaths"] < e["sch"] for e in fourier if e["sch"] > 0)
+
+
+def test_week_deaths_unknown_when_a_part_with_cases_has_none(b):
+    write(b.test_data, "ai", [row("2024-06-03", "2024-06-04", sch=5, deaths=1),
+                              row("2024-06-05", "2024-06-06", sch=5)])          # no deaths reported
+    s, _ = build(b)
+    assert s[(2024, 23)]["sch"] == 10 and s[(2024, 23)]["deaths"] is None
+
+
+def test_increment_deaths_reaching_its_cases_are_unknown(b):
+    # cumulative chain: +4 cases, +20 deaths is a deaths catch-up, not 500% CFR
+    write(b.test_data, "ai", [row("2026-01-05", "2026-03-01", sch=100, deaths=2),
+                              row("2026-01-05", "2026-04-26", sch=104, deaths=22)])
+    s, _ = build(b)
+    late = [e for k, e in s.items() if e["method"].startswith("fourier") and k >= (2026, 10)]
+    assert late and all(e["deaths"] is None for e in late)
+    assert sum(e["sch"] for e in late) == pytest.approx(4)
