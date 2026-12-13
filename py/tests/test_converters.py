@@ -278,10 +278,24 @@ def test_jhu_skips_foreign_rows_and_logs_impossible_values(tmp_path, jhu_src):
     assert [(e["Location"], e["action"]) for e in log] == [("AFR::ZWE", "skipped"),
                                                           ("AFR::ZAF::Limpopo", "kept")]
     assert "deaths 9 > sCh 3" in log[1]["reason"]
-    # right country under a region prefix scope does not accept: kept, not logged
+    # Somalia's JHU rows are EMR::SOM, a prefix scope accepts for Somalia:
+    # kept, not logged, no prefix warning
     som = read_rows(tmp_path / "out/SOM/cholera_data_jhu.csv")
     assert [d["Location"] for d in som] == ["EMR::SOM"]
     assert not (tmp_path / "out/SOM/jhu_skipped_rows.csv").exists()
+    assert "region prefix" not in r.stderr
+
+
+def test_jhu_keeps_and_warns_on_unaccepted_region_prefix(tmp_path):
+    src = tmp_path / "jhu"
+    jhu_country(src, "South Africa", 11481, [
+        ["AFR::ZAF", "2008-01-01", "2008-12-31", "10", "100", "True", "False"],
+        ["EMR::ZAF", "2009-01-01", "2009-12-31", "1", "5", "True", "False"],
+    ])
+    r = jhu(tmp_path, src, "--iso", "ZAF")
+    assert r.returncode == 0, r.stderr
+    data = read_rows(tmp_path / "out/ZAF/cholera_data_jhu.csv")
+    assert [d["Location"] for d in data] == ["AFR::ZAF", "EMR::ZAF"]
     assert "region prefix" in r.stderr
 
 

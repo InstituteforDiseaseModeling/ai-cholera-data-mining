@@ -11,8 +11,9 @@ Row checks
 - A row whose Location names another country (e.g. an AFR::ZWE row filed in
   South Africa's collections) is skipped.
 - A row whose Location names the right country under a region prefix scope
-  does not accept for it (Somalia's JHU rows are EMR::SOM) is kept; the run
-  prints how many, because the weekly builder reads only accepted prefixes.
+  does not accept for it is kept; the run prints how many, because the weekly
+  builder reads only accepted prefixes. (Somalia's JHU rows are EMR::SOM, which
+  scope accepts for Somalia.)
 - A row with deaths > sCh or cCh > sCh is kept as JHU reported it and flagged.
 
 Every skipped or flagged row is listed in data/{ISO}/jhu_skipped_rows.csv

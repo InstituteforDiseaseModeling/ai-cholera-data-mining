@@ -24,17 +24,17 @@ import struct
 from datetime import date
 from pathlib import Path
 
+import scope
+
 KEY = "WindowEnd"
 
 
 def belongs(iso):
-    """Regex for the Locations in country iso: REGION::ISO and anything below it.
-
-    py/scope.py's location_belongs() under any WHO region prefix, because
-    Somalia's JHU rows are filed under EMR:: (WHO's Eastern Mediterranean
-    region) while scope still accepts only AFR:: for Somalia.
-    """
-    return re.compile(rf"^[A-Z]+::{re.escape(iso)}(?:::|$)")
+    """Regex for the Locations in country iso: PREFIX::ISO and anything below it,
+    for the prefixes py/scope.py accepts for iso (AFR, and EMR for Somalia's
+    JHU rows; SEAR for the pilots), the same rule as scope.location_belongs()."""
+    alts = "|".join(re.escape(p) for p in scope.accept_prefixes(iso))
+    return re.compile(rf"^(?:{alts})::{re.escape(iso)}(?:::|$)")
 
 
 def month_end(d=None):
