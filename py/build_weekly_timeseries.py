@@ -544,10 +544,13 @@ def load_presence(iso, data_dir):
 def tier1_rank(e):
     """
     Rank of one source's observed value for a week. A positive count beats a
-    zero from a higher-priority source (finding #6: 111 weeks lost 2,212 cases,
-    e.g. NGA 2023-W25 WHO 0 vs JHU 26); otherwise WHO > JHU > AI.
+    zero from a higher-priority source (finding #6, e.g. BEN 2020-W22 JHU 0 vs
+    AI 11), except a WHO weekly zero report, which stands (variant B): WHO's
+    later weeks often catch up the cases its zero week missed (NGA 2023-W25
+    WHO 0 vs JHU 26), so taking the other source's count there counts those
+    cases twice. Otherwise WHO > JHU > AI.
     """
-    return ((e["sch"] or 0) > 0, SOURCE_PRIORITY[e["source"]])
+    return ((e["sch"] or 0) > 0 or e["source"] == "WHO", SOURCE_PRIORITY[e["source"]])
 
 
 def _sum_subweekly(rows):

@@ -234,16 +234,22 @@ def test_jhu_phantom_zero_is_not_a_zero_week(b):
     assert year_total(s, 2017) == pytest.approx(52)     # positive phantom rows are kept
 
 
-def test_tier1_positive_count_beats_higher_priority_zero(b):
-    # NGA 2023-W25: WHO 0, JHU 26
+def test_tier1_positive_count_beats_higher_priority_zero_except_who(b):
+    # NGA 2023-W25: WHO 0, JHU 26 - the WHO weekly zero stands (variant B)
     write(b.test_data, "who", [row("2023-06-19", "2023-06-25", sch=0, deaths=0),
                                row("2023-06-26", "2023-07-02", sch=201, deaths=3)])
     write(b.test_data, "jhu", [row("2023-06-19", "2023-06-25", sch=26, deaths=1, notes=JHU_PRIMARY),
-                               row("2023-06-26", "2023-07-02", sch=150, notes=JHU_PRIMARY)])
+                               row("2023-06-26", "2023-07-02", sch=150, notes=JHU_PRIMARY),
+                               row("2023-07-03", "2023-07-09", sch=0, deaths=0, notes=JHU_PRIMARY)])
+    write(b.test_data, "ai", [row("2023-06-19", "2023-06-25", sch=30, notes="Weekly report."),
+                              row("2023-07-03", "2023-07-09", sch=11, notes="Weekly report.")])
     s, _ = build(b)
-    assert (s[(2023, 25)]["sch"], s[(2023, 25)]["source"]) == (26, "JHU")
+    assert (s[(2023, 25)]["sch"], s[(2023, 25)]["source"]) == (0, "WHO")
+    assert s[(2023, 25)]["method"] == "observed"
     # between two positives source priority still decides
     assert (s[(2023, 26)]["sch"], s[(2023, 26)]["source"]) == (201, "WHO")
+    # a JHU zero still yields to an AI count (BEN 2020-W22: JHU 0, AI 11)
+    assert (s[(2023, 27)]["sch"], s[(2023, 27)]["source"]) == (11, "AI")
 
 
 def test_zero_weeks_never_skip_or_shrink_a_positive_total(b):
