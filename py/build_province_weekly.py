@@ -483,11 +483,12 @@ def build_rollups(part_rows, containment=None):
         docs.append((label, sidx, tl, tr, keep))
 
     def make(label, sidx, tl, tr, keep):
-        deaths = [r["deaths"] for r in keep if r["deaths"] is not None]
         return {
             "tl": tl, "tr": tr, "sch": sum(r["sch"] for r in keep), "has_count": True,
             "evidence": "documented" if all(r["evidence"] == "documented" for r in keep) else "none",
-            "deaths": sum(deaths) if deaths else None,
+            # unknown unless every part with cases reports deaths (finding #10:
+            # AGO Bengo 2025-03-07, 30 cases from 5 parts, 2 deaths from 2)
+            "deaths": btw.sum_part_deaths(keep),
             "conf": sum(r["conf"] for r in keep) / len(keep),
             "primary": all(r["primary"] for r in keep),
             "phantom": False,   # phantom zero parts are dropped on load
@@ -520,9 +521,8 @@ def build_rollups(part_rows, containment=None):
                 nested = any(_contains(containment, a, b) or _contains(containment, b, a)
                              for a in m["locs"] for b in r["locs"])
                 if not shared and not nested:
+                    m["deaths"] = btw.sum_part_deaths([m, r])
                     m["sch"] += r["sch"]
-                    if r["deaths"] is not None:
-                        m["deaths"] = (m["deaths"] or 0.0) + r["deaths"]
                     m["locs"] = m["locs"] | r["locs"]
                     m["n_parts"] = len(m["locs"])
                     m["location"] = "ROLLUP::" + "|".join(sorted({"/".join(_segs(l)) for l in m["locs"]}))
@@ -619,8 +619,10 @@ def net_of_children_elsewhere(resolved, depth=3):
         if r["sch"] - sub <= 0:
             continue
         d = r["deaths"]
-        dk = sum(y[0]["deaths"] or 0.0 for y in kids)
-        r = dict(r, sch=r["sch"] - sub, deaths=None if d is None else max(d - dk, 0.0))
+        # the districts' deaths are unknown if one with cases reports none
+        dk = btw.sum_part_deaths([y[0] for y in kids]) if sub > 0 else 0.0
+        r = dict(r, sch=r["sch"] - sub,
+                 deaths=None if d is None or dk is None else max(d - dk, 0.0))
         out.append((r,) + tuple(x[1:]))
     return out, adjusted
 
