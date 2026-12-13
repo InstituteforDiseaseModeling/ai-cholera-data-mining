@@ -183,3 +183,34 @@ def test_somalia_reads_jhu_emr_rows(b):
     s, _ = build(b, iso="SOM")
     assert (s[(2009, 10)]["sch"], s[(2009, 10)]["source"]) == (12, "JHU")
     assert s[(2009, 11)]["sch"] == 4
+
+
+def test_weekly_inferred_absence_zero_is_tier3_not_observed(b):
+    # RWA AI #311-style: a weekly Inferred_Absence zero is not an observed week.
+    write(b.test_data, "ai", [row("2019-03-04", "2019-03-10", sch=0, deaths=0,
+                                  notes="Evidence type: Inferred_Absence from gap analysis.")])
+    s, _ = build(b)
+    e = s[(2019, 10)]
+    assert e["method"] == "inferred_zero" and e["confidence"] <= b.INFERRED_ZERO_MAX
+
+
+def test_weekly_documented_zero_and_source_weekly_zero_stay_observed(b):
+    write(b.test_data, "ai", [row("2019-03-04", "2019-03-10", sch=0, deaths=0,
+                                  notes="Evidence type: Documented_Absence from MoH weekly bulletin.")])
+    write(b.test_data, "who", [row("2019-03-11", "2019-03-17", sch=0, deaths=0)])
+    s, _ = build(b)
+    assert s[(2019, 10)]["method"] == "observed" and s[(2019, 11)]["method"] == "observed"
+
+
+def test_partial_week_zeros_do_not_make_a_zero_week(b):
+    write(b.test_data, "ai", [row("2019-03-04", "2019-03-05", sch=0, deaths=0,
+                                  notes="Evidence type: Documented_Absence from daily bulletin."),
+                              row("2019-03-11", "2019-03-12", sch=3)])
+    # seven daily zeros (JHU daily feed) do make one: BDI 2016-W46
+    write(b.test_data, "jhu", [row(f"2019-03-{d:02d}", f"2019-03-{d:02d}", sch=0, deaths=0,
+                                   notes=JHU_PRIMARY) for d in range(18, 25)])
+    s, diag = build(b)
+    assert diag["partial_zero_weeks"] == 1
+    assert (2019, 10) not in s
+    assert s[(2019, 11)]["sch"] == 3
+    assert (s[(2019, 12)]["method"], s[(2019, 12)]["sch"]) == ("observed", 0)

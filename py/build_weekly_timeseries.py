@@ -434,6 +434,17 @@ def jhu_nonprimary_duplicate(r, jhu_primary):
     return False
 
 
+def tier1_zero(r):
+    """
+    Whether a weekly zero row may stand as an observed zero week. A WHO or JHU
+    weekly row is the source's own weekly report; an AI zero must be tagged
+    Documented_Absence. Other AI zeros (Inferred_Absence, untagged) take the
+    tier-3 inferred_zero path: 87 weekly Inferred_Absence rows were becoming
+    observed zeros, which MOSAIC reads as tier-1 data.
+    """
+    return r["source"] != "AI" or r["evidence"] == "documented"
+
+
 def _sum_subweekly(rows):
     """
     Collapse sub-weekly rows (span < 6 days) of ONE source into per-ISO-week
@@ -447,7 +458,8 @@ def _sum_subweekly(rows):
     "TL = day, TR = next day" 24-hour convention chain without overlapping.
     Each row is credited to the ISO week holding its midpoint.
 
-    Returns {week_key: {"sch", "deaths", "conf"}} and the number dropped.
+    Returns {week_key: {"sch", "deaths", "conf", "days"}} and the number
+    dropped; "days" counts the calendar days of the week the rows cover.
     """
     by_span = {}
     for r in rows:
@@ -467,8 +479,21 @@ def _sum_subweekly(rows):
     for r in kept:
         weeks[_midpoint_week(r)].append(r)
     return ({k: {"sch": sum(r["sch"] for r in rs), "deaths": sum_part_deaths(rs),
-                 "conf": sum(r["conf"] for r in rs) / len(rs)} for k, rs in weeks.items()},
+                 "conf": sum(r["conf"] for r in rs) / len(rs),
+                 "days": _days_in_week(rs, k)} for k, rs in weeks.items()},
             dropped)
+
+
+def _days_in_week(rows, key):
+    """Calendar days of ISO week `key` that the rows' [TL, TR] spans cover."""
+    mon, sun = isoweek_bounds(*key)
+    days = set()
+    for r in rows:
+        d = max(r["tl"], mon)
+        while d <= min(r["tr"], sun):
+            days.add(d)
+            d += timedelta(days=1)
+    return len(days)
 
 
 def sum_part_deaths(parts):
@@ -582,6 +607,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
       1. observed      weekly rows (6-7 day span), or the SUM of a source's
                        sub-weekly rows in that week; a source's own weekly row
                        beats its daily sum; across sources, WHO > JHU > AI.
+                       A zero is observed only if tier1_zero() accepts it and
+                       its rows cover at least 6 days of the week.
       2. aggregates    multi-week rows, shortest span first (a month before a
                        year before a decade). Positive rows distribute only the
                        RESIDUAL - their total minus what finer evidence already
@@ -589,7 +616,9 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
                        nested or cumulative rows cannot inflate the series.
                        A positive row whose span is >= COVERAGE_THRESHOLD
                        observed is skipped. Documented zeros fill empty weeks.
-      3. inferred_zero weakest; fills only weeks nothing else reached.
+      3. inferred_zero weakest; fills only weeks nothing else reached (zero
+                       rows without a documented absence, incl. weekly AI zeros
+                       tier1_zero() rejects).
 
     The previous version ranked by source first, so a JHU annual total spread by
     the Fourier template overrode AI weekly observations of the same weeks, and
@@ -607,7 +636,8 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     template, tmpl_method = template_info
     d = DATA_DIR / iso
     merged = {}   # {(year, week): entry}
-    diag.update(subweekly_dropped=0, residual_skipped=0, coverage_skipped=0)
+    diag.update(subweekly_dropped=0, residual_skipped=0, coverage_skipped=0,
+                partial_zero_weeks=0)
 
     rows = []
     for src_name, src_label in [("who", "WHO"), ("jhu", "JHU"), ("ai", "AI")]:
@@ -637,7 +667,7 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     candidates = defaultdict(dict)   # key -> {source: entry}
     for label in ("WHO", "JHU", "AI"):
         src_rows = [r for r in rows if r["source"] == label]
-        for r in (r for r in src_rows if 6 <= r["span"] <= 7):
+        for r in (r for r in src_rows if 6 <= r["span"] <= 7 and (r["sch"] > 0 or tier1_zero(r))):
             # Key a weekly row by the ISO week holding its midpoint, as
             # _sum_subweekly does for sub-weekly rows. Keying by TL put every
             # Sunday-Saturday reporting week (about 5,800 sub-national and
@@ -648,11 +678,17 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             if prev is None or prev.get("_daily") or r["sch"] > prev["sch"]:
                 candidates[key][label] = entry(key, r["sch"], r["deaths"], label,
                                                r["conf"], "observed")
-        sums, dropped = _sum_subweekly([r for r in src_rows if r["span"] < 6])
+        sums, dropped = _sum_subweekly([r for r in src_rows if r["span"] < 6
+                                        and (r["sch"] > 0 or tier1_zero(r))])
         diag["subweekly_dropped"] += dropped
         for key, v in sums.items():
-            if label in candidates[key]:
+            if label in candidates.get(key, ()):
                 continue   # the source's own weekly row beats its daily sum
+            if v["sch"] == 0 and v["days"] < 6:
+                # Zero rows covering part of a week do not make it a zero week
+                # (one quiet day is not a quiet week); seven daily zeros do.
+                diag["partial_zero_weeks"] += 1
+                continue
             e = entry(key, v["sch"], v["deaths"], label, v["conf"], "observed")
             e["_daily"] = True
             candidates[key][label] = e
@@ -799,12 +835,18 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
 
     # ── Tier 3: inferred zeros ──────────────────────────────────────────────
     # An explicit 0 without a source-confirmed absence (inferred, surveillance
-    # gap or untagged, incl. JHU annual zeros) only fills what nothing else did.
-    inferred = [r for r in rows if r["span"] > 7 and r["sch"] == 0
-                and r["evidence"] != "documented"]
+    # gap or untagged, incl. JHU annual zeros, and weekly AI zeros failing
+    # tier1_zero) only fills what nothing else did.
+    inferred = [r for r in rows if r["sch"] == 0 and
+                (r["span"] >= 5 and not tier1_zero(r) if r["span"] <= 7
+                 else r["evidence"] != "documented")]
     for r in sorted(inferred, key=agg_order):
-        wks = weeks_in_range(r["tl"], r["tr"])
-        for key in [k for k in wks if isoweek_bounds(*k)[0] >= r["tl"]] or wks:
+        if r["span"] <= 7:
+            wks = [_midpoint_week(r)]   # keyed like a tier-1 weekly row
+        else:
+            wks = weeks_in_range(r["tl"], r["tr"])
+            wks = [k for k in wks if isoweek_bounds(*k)[0] >= r["tl"]] or wks
+        for key in wks:
             if key not in merged:
                 merged[key] = entry(key, 0.0, 0.0, r["source"],
                                     min(r["conf"], INFERRED_ZERO_MAX), "inferred_zero",
