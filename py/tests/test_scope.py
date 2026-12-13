@@ -37,13 +37,16 @@ def test_resolve_accepts_named_pilot_and_rejects_others():
 def test_prefixes():
     assert scope.location_prefix("ETH") == "AFR"
     assert scope.location_prefix("NPL") == "SEAR"
-    # Somalia stays AFR-only until its own reviewed change (plan, Phase 7).
-    assert scope.accept_prefixes("SOM") == ["AFR"]
+    # Somalia reads JHU's EMR::SOM rows too (plan, Phase 7); new rows stay AFR.
+    assert scope.accept_prefixes("SOM") == ["AFR", "EMR"]
+    assert scope.location_prefix("SOM") == "AFR"
+    assert scope.location_belongs("EMR::SOM::Banadir", "SOM")
+    assert scope.national_re("SOM").match("EMR::SOM")
+    assert not scope.location_belongs("EMR::ETH", "ETH")
     assert scope.location_belongs("SEAR::NPL::Bagmati", "NPL")
     assert scope.location_belongs("SEAR::NPL", "NPL")
     assert not scope.location_belongs("AFR::NPL", "NPL")
     assert not scope.location_belongs("SEAR::NPLX", "NPL")
-    assert not scope.location_belongs("EMR::SOM", "SOM")
     assert scope.national_re("NPL").match("SEAR::NPL")
     assert not scope.national_re("NPL").match("SEAR::NPL::Koshi")
 

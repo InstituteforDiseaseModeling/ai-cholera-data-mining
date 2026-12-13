@@ -3,7 +3,8 @@
 Build national-level weekly cholera time series for all 40 MOSAIC countries.
 
 Method:
-  - National rows only: Location == "AFR::{ISO}"
+  - National rows only: Location is one of scope.national_codes(ISO) - AFR::{ISO};
+    Somalia also EMR::SOM (JHU files it under WHO EMRO)
   - Seasonal template: Fourier K selected per country by BIC (K=1..floor(n_yrs/3))
       fitted to case-weighted mean of year-normalised weekly fractions
       * Built from national-level weekly observations only (sub-national used as fallback)

@@ -12,7 +12,8 @@ Two sets:
 
 settings(iso) merges the overlay's defaults with the country's overrides:
   location_prefix    prefix written on new rows ("AFR", "SEAR")
-  accept_prefixes    prefixes read as this country (Somalia stays ["AFR"] for now)
+  accept_prefixes    prefixes read as this country (Somalia ["AFR", "EMR"]: JHU
+                     files it under WHO EMRO)
   template_pool      "africa" (shares the regional/continental seasonal pools)
                      or "none" (multi-week totals are written undistributed)
   count_basis_table  builder uses only rows typed in reference/count_basis/{ISO}.csv

@@ -173,3 +173,13 @@ def test_increment_deaths_reaching_its_cases_are_unknown(b):
     late = [e for k, e in s.items() if e["method"].startswith("fourier") and k >= (2026, 10)]
     assert late and all(e["deaths"] is None for e in late)
     assert sum(e["sch"] for e in late) == pytest.approx(4)
+
+
+def test_somalia_reads_jhu_emr_rows(b):
+    # JHU files Somalia under WHO EMRO; its national rows are EMR::SOM.
+    write(b.test_data, "jhu", [row("2009-03-02", "2009-03-08", sch=12, loc="EMR::SOM",
+                                   notes=JHU_PRIMARY)], iso="SOM")
+    write(b.test_data, "ai", [row("2009-03-09", "2009-03-15", sch=4, loc="AFR::SOM")], iso="SOM")
+    s, _ = build(b, iso="SOM")
+    assert (s[(2009, 10)]["sch"], s[(2009, 10)]["source"]) == (12, "JHU")
+    assert s[(2009, 11)]["sch"] == 4
