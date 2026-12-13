@@ -1,11 +1,17 @@
 #!/bin/sh
 # LOCAL-ONLY GUARD. Refuses a push whose new commits add or change a local-only
-# file (py/local_only.py: Kenya's line-list district data, by name or by content
-# identical to a local-only file on disk), even one committed with --no-verify or
-# by a tool that skips the pre-commit hook.
+# file (py/local_only.py: Kenya's line-list district data, by name or by content -
+# an exact, re-encoded, partial or compressed copy of a local-only file on disk
+# now or fingerprinted before), or a file it cannot read, even one committed with
+# --no-verify or by a tool that skips the pre-commit hook.
 # Source: py/hooks/pre-push. Install: python3 py/local_only.py --install-hooks
+self=$0
+case $self in /*) ;; *) self=$PWD/$self ;; esac
 top=$(git rev-parse --show-toplevel) || exit 1
 cd "$top" || exit 1
+if [ -f py/hooks/pre-push ] && command -v cmp >/dev/null 2>&1 && ! cmp -s "$self" py/hooks/pre-push; then
+  echo "pre-push: warning: this hook differs from py/hooks/pre-push; update it: python3 py/local_only.py --install-hooks" >&2
+fi
 input=$(cat)
 if [ -f py/local_only.py ] && command -v python3 >/dev/null 2>&1; then
   found=$(printf '%s\n' "$input" | python3 py/local_only.py --pre-push)
@@ -14,7 +20,7 @@ if [ -f py/local_only.py ] && command -v python3 >/dev/null 2>&1; then
     exit 0
   fi
   if [ $rc -eq 1 ] && [ -n "$found" ]; then
-    echo "pre-push: refusing to push commits that add local-only files (Kenya line-list data):" >&2
+    echo "pre-push: refusing to push commits that add local-only files (Kenya line-list data), or files the check could not read:" >&2
     echo "$found" | sed 's/^/  /' >&2
     echo "Remove them from those commits before pushing." >&2
     exit 1
@@ -25,7 +31,7 @@ fi
 
 # Without python3: the name rules only. The pattern is generated
 # (python3 py/local_only.py --ere) and checked by py/tests/test_local_only.py.
-rules='(^|/)reference/subnational/local(/|$)|mosaic[ _-]kenya|data[ _-]kenya[ _-]cholera|(^|[^a-zA-Z0-9])(ken).*(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list)|(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|line[ _-]?list).*[^a-zA-Z0-9](ken)'
+rules='(^|/)reference/subnational/local(/|$)|mosaic[ _-]kenya|data[ _-]kenya[ _-]cholera|(^|[^a-zA-Z0-9])(ken).*(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|sub[ _-]?location|line[ _-]?list|facilit[iy]|constituenc[iy]|village)|(adm(in)?[ _-]?[2-9]|district|sub[ _-]?count|sub[ _-]?location|line[ _-]?list|facilit[iy]|constituenc[iy]|village).*[^a-zA-Z0-9](ken)|(^|[^a-zA-Z0-9])(ken).*[^a-zA-Z]ward(s|[^a-zA-Z]|$)|(^|[^a-zA-Z])ward((s|[^a-zA-Z]).*)?[^a-zA-Z0-9](ken)'
 
 # The files each pushed ref's new commits add or change, with a rename's old
 # name too ("R100<TAB>old<TAB>new"); "(git log failed)" if they cannot be listed.
