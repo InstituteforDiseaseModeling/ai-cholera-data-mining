@@ -9,14 +9,15 @@ definitions specify WHAT each agent targets; they do not restate this.
 --------------------------------------------------------------------------------
 0. BEFORE YOUR FIRST QUERY
 --------------------------------------------------------------------------------
-Run these. Do not search until you have.
+Do not search until you have done this.
 
   # What still needs filling, accounting for data already collected.
   # Use the EFFECTIVE gap files, not the baseline ones: the baseline files
   # describe JHU+WHO only and will send you to gaps the AI layer already filled.
-  python py/analyze_effective_gaps.py
+  # The runner refreshes them before your country starts. Do not regenerate
+  # them: other countries' agents read the same files while you work.
 
-  Then read, filtered to your country:
+  Read, filtered to your country:
     ./reference/effective_surveillance_gaps_detailed.csv   gap periods + era
     ./reference/effective_surveillance_gaps_annual.csv     years >=6 months missing
     ./reference/effective_surveillance_recency.csv         how stale the country is
@@ -110,7 +111,8 @@ Every batch mixes at least three. Across your whole run, cover all seven.
                         Retrospective and multi-year review papers are the
                         highest-yield historical source there is - one paper can
                         close a decade of gaps.
-  3 Humanitarian        ReliefWeb, OCHA, UNICEF, MSF, IFRC, WHO EMRO/AFRO sitreps
+  3 Humanitarian        ReliefWeb (via py/reliefweb.py), OCHA, UNICEF, MSF, IFRC,
+                        WHO EMRO/AFRO sitreps
   4 Regional            Neighbouring-country reports (use `neighbors`), cross-border
                         transmission studies, Lake Chad / Great Lakes / Sahel
                         surveillance networks
@@ -169,9 +171,19 @@ break a mandatory rule.
 
   python py/add_observation.py add-zero {ISO} --source-index {n} \
       --tl YYYY-MM-DD --tr YYYY-MM-DD \
-      --evidence Documented_Absence|Inferred_Absence|Surveillance_Gap \
+      --evidence Documented_Absence|Inferred_Absence \
       --surveillance operational|partial|disrupted|unknown \
       --confidence 0.X --quote "exact words from the source"
+
+  python py/add_observation.py add-presence {ISO} --source-index {n} \
+      --location "AFR::{ISO}[::Province]" --tl YYYY-MM-DD --tr YYYY-MM-DD \
+      --quote "exact words from the source"
+
+  python py/revise_observation.py {ISO} --index {n} --agent {N} \
+      [--append-note "..."] [--confidence 0.X] [--delete] --reason "..."
+
+  python3 -I -B py/reliefweb.py search --country {ISO} --query cholera \
+      --from YYYY-MM-DD --to YYYY-MM-DD     # ReliefWeb refuses WebFetch
 
 Rules the writer enforces, so you do not have to remember them:
   - at least one of sCh / cCh / deaths, always
@@ -183,7 +195,7 @@ Rules the writer enforces, so you do not have to remember them:
   - no duplicate (location, period, counts)
 
 A source that confirms cholera occurred but gives NO numbers does not become a
-row. Record it in ./data/{ISO}/cholera_presence_ai.csv - it is real evidence for
+row. Record it with add-presence in ./data/{ISO}/cholera_presence_ai.csv - it is real evidence for
 gap classification, but as a row in cholera_data_ai.csv it is prohibited by
 CLAUDE.md and is discarded by coverage analysis as non-informative, so it would
 look like data while contributing none.
