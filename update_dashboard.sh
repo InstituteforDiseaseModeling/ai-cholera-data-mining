@@ -148,6 +148,7 @@ step "Coverage heatmaps" python3 py/generate_coverage_heatmap.py
 step "Coverage timelines" python3 py/generate_dual_timeline_plots.py
 
 step "National weekly series" python3 py/build_weekly_timeseries.py
+step "National series validation" quiet python3 py/validate_weekly_series.py
 
 # Province (ADM1) series, from province-or-below counts only. After the
 # national build: its reconciliation compares against cholera_weekly_{ISO}.csv.
