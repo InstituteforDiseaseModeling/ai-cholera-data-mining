@@ -20,6 +20,13 @@ Severities:
     ERROR  Violates a MANDATORY rule in CLAUDE.md. Blocks completion.
     WARN   Outside expected bounds or missing recommended documentation.
     INFO   Advisory context; never blocks.
+
+Files read per country: ./data/{ISO}/cholera_data_ai.csv and metadata_ai.csv
+(row and dual-reference rules), cholera_presence_ai.csv (schema, source
+agreement, presence semantics), the tombstone and review files (format,
+local paths), and the JHU/WHO baselines (only to find zero rows that a
+positive count contradicts). The rules themselves are shared with the writers
+in py/data_rules.py.
 """
 
 import argparse
@@ -29,6 +36,7 @@ import math
 import re
 import sys
 import traceback
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import Path
@@ -40,39 +48,17 @@ DATA = ROOT / "data"
 MAPPING = ROOT / "reference" / "country_mapping.json"
 DEBT = ROOT / "reference" / "validation_debt.json"
 
-DATA_COLUMNS = [
-    "Index", "Location", "TL", "TR", "deaths", "sCh", "cCh", "CFR",
-    "reporting_date", "source_index", "source", "confidence_weight",
-    "processing_notes", "source_database",
-]
-META_COLUMNS = [
-    "Index", "Source", "URL", "Description", "Date_Range", "Data_Type", "Status",
-    "Reliability_Level", "Validation_Status", "Search_Technique",
-    "Language_Original", "Citation_Depth", "Cross_References",
-    "Discovery_Method", "source_database",
-]
-
-VALID_SOURCE_DB = {"JHU", "WHO", "AI"}
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# WHO region prefix: AFR for the 40 MOSAIC countries; EMR is how JHU codes
-# Somalia; SEAR is the pilot country Nepal. Which prefixes a given country may
-# use is checked separately against reference/pipeline_countries.json.
-LOCATION_RE = re.compile(r"^(AFR|EMR|SEAR)::[A-Z]{3}(::[^:]+)*$")
-
-# Location segments that are not geographic administrative units. CLAUDE.md
-# prohibits these outright - they describe programmes or demographics, not a
-# place where people contracted cholera.
-# Matched against "::"-delimited Location SEGMENTS, not the whole string, and
-# anchored at segment start. Substring matching over the whole Location made
-# "age_" fire on "Serowe_Village_East" ("vill-age_") and would have blocked
-# legitimate admin units named *_Village_*, *Heritage_*, *Portage_*.
-PROHIBITED_LOCATION_TOKENS = [
-    "vaccination", "ocv_campaign", "ocv campaign", "ocv", "oral_cholera_vaccine",
-    "immunization", "immunisation", "training", "health_worker", "demographics",
-    "age_group", "age_band", "laboratory", "surveillance", "population",
-    "capacity", "strategy", "wash", "funding", "coverage", "beneficiaries",
-    "doses", "treatment_center", "treatment_centre", "ctc_beds", "attack_rate",
-]
+# Column lists, location rules, CFR/confidence thresholds and zero-evidence
+# labels are defined once in py/data_rules.py, shared with the writers.
+from data_rules import (  # noqa: E402
+    AI_LAYER_FILES, CFR_HIGH, CFR_MAX_CONFIDENCE, CFR_SMALL_DENOM, DATA_COLUMNS,
+    DATE_RE, LOCATION_RE, META_COLUMNS, MULTIYEAR_MAX_CONFIDENCE,
+    MULTIYEAR_MAX_DAYS, PRESENCE_COLUMNS, PRESENCE_EVIDENCE,
+    PRESENCE_NON_REPORTING_RE, RETRACT_PRESENCE_COLUMNS, VALID_SOURCE_DB,
+    ZERO_EVIDENCE, ZERO_LABELS_OK, cfr_problem, confidence_ceiling,
+    contradiction_citations, find_abs_paths, is_zero_row, location_key,
+    parse_count, prohibited_location_token, reliability_level, zero_evidence,
+)
 
 # Epidemiological bounds from CLAUDE.md Stage 2.
 #
@@ -83,18 +69,15 @@ PROHIBITED_LOCATION_TOKENS = [
 # genuinely reached 20-30%, so a high CFR is not by itself an error. What IS an
 # error is carrying a high CFR at high confidence: CLAUDE.md requires such rows
 # to be downweighted and their context documented.
-CFR_WARN_HIGH = 15.0        # flag for manual review above this
-CFR_SMALL_DENOM = 25        # below this many cases a CFR is not informative
-CFR_MAX_CONFIDENCE = 0.7    # max confidence_weight permitted above CFR_WARN_HIGH
-MAX_OUTBREAK_DAYS = 760     # ~2 years + slack, per "1 week to 104 weeks"
-MULTIYEAR_MAX_CONFIDENCE = 0.7  # CLAUDE.md: multi-year aggregates get <=0.7
+CFR_WARN_HIGH = CFR_HIGH            # flag for manual review above this
+MAX_OUTBREAK_DAYS = MULTIYEAR_MAX_DAYS  # ~2 years + slack, per "1 week to 104 weeks"
 
 # Evidence labels for zero rows. A zero backed by a WHO statement of "no cases
 # reported" is epidemiologically different from a zero inferred from silence;
 # the downstream weekly builder ranks them documented > inferred > assumed, so
-# an unlabelled zero is indistinguishable from missing data.
-ZERO_EVIDENCE_TYPES = ["Documented_Absence", "Inferred_Absence", "Surveillance_Gap"]
-ZERO_EVIDENCE_RE = re.compile("|".join(ZERO_EVIDENCE_TYPES), re.I)
+# an unlabelled zero is indistinguishable from missing data. Surveillance_Gap
+# is NOT a zero label: nobody was looking, which is missing data.
+ZERO_EVIDENCE_TYPES = list(ZERO_EVIDENCE)
 
 
 AS_OF = None   # --as-of pins "today" for reproducible output (regression gate)
@@ -304,7 +287,8 @@ def check_pilot_row(iso, r, i, notes, is_zero, rep, ctx):
         rep.error(iso, "pilot_zero_row",
                   f"{iso} takes no zero rows (zero_policy none in "
                   f"reference/pipeline_countries.json); record the period in "
-                  f"cholera_presence_ai.csv or the search log instead", row=i)
+                  f"the search log instead (cholera_presence_ai.csv is only for "
+                  f"cholera confirmed present)", row=i)
     has_count = any((r.get(c) or "").strip() not in ("", "0") for c in ("sCh", "cCh"))
     if has_count and AGE_RE.search(notes):
         rep.warn(iso, "pilot_age_mention",
@@ -371,6 +355,235 @@ def check_sentinel_sidecar(iso, path, meta_rows, rep):
                       f"{r.get('source_index')!r} is not in metadata_ai.csv", row=i)
 
 
+# ---- presence records, tombstones, local paths, contradicted zeros ---------
+
+def check_abs_paths(iso, fname, rows, rep, ident_col=None):
+    """ERROR for a home-directory path (/Users/<n>/, /home/<n>/, C:\\Users\\<n>\\)
+    in any field: every AI-layer file is tracked and published."""
+    for r in rows or []:
+        for k, v in r.items():
+            if k == "_line" or not isinstance(v, str) or not v:
+                continue
+            hits = find_abs_paths(v)
+            if hits:
+                who = f"{ident_col} {r.get(ident_col)}" if ident_col else f"line {r.get('_line')}"
+                rep.error(iso, "absolute_local_path",
+                          f"data/{iso}/{fname} {who}, field {k}: home-directory path "
+                          f"{hits[0][:60]!r}; write it relative to the MOSAIC folder "
+                          f"(py/repair_data_integrity.py abs_path_relativise)",
+                          row=r.get("_line"))
+
+
+def check_presence(iso, cdir, meta_rows, rep):
+    """./data/{ISO}/cholera_presence_ai.csv: cholera confirmed present, count
+    unknown. Returns its rows (for the contradicted-zero check)."""
+    path = cdir / "cholera_presence_ai.csv"
+    if not path.exists():
+        return []
+    rows, err = read_csv(path)
+    if err:
+        rep.error(iso, "presence_readable", f"cholera_presence_ai.csv: {err}")
+    if not rows:
+        return rows or []
+    header = [k for k in rows[0] if k != "_line"]
+    missing = [c for c in PRESENCE_COLUMNS if c not in header]
+    if missing:
+        rep.error(iso, "presence_columns",
+                  f"cholera_presence_ai.csv missing columns {missing}")
+        return []
+    extra = [c for c in header if c not in PRESENCE_COLUMNS]
+    if extra:
+        rep.warn(iso, "presence_extra_columns",
+                 f"cholera_presence_ai.csv has unexpected columns {extra}")
+    meta = {}
+    for m in meta_rows:
+        n = to_index(m.get("Index"))
+        if n is not None:
+            meta[n] = m
+    tag = scope.pilot_tag(iso)
+    t = today()
+    seen = {}
+    for r in rows:
+        i = r["_line"]
+        loc = (r.get("Location") or "").strip()
+        if not (LOCATION_RE.match(loc) and scope.location_belongs(loc, iso)):
+            rep.error(iso, "presence_location",
+                      f"presence Location {loc!r} is not a {iso} location", row=i)
+        hit = prohibited_location_token(loc)
+        if hit:
+            rep.error(iso, "presence_location_prohibited",
+                      f"presence Location {loc!r} names a non-geographic category "
+                      f"(matched {hit!r})", row=i)
+        tl, tr = parse_date(r.get("TL")), parse_date(r.get("TR"))
+        if tl is None or tr is None or tl > tr:
+            rep.error(iso, "presence_dates",
+                      f"presence TL/TR {r.get('TL')!r}/{r.get('TR')!r} must be "
+                      f"YYYY-MM-DD with TL <= TR", row=i)
+        elif tr > t:
+            rep.error(iso, "presence_dates", f"presence TR {tr} is in the future", row=i)
+        if (r.get("evidence") or "").strip() != PRESENCE_EVIDENCE:
+            rep.error(iso, "presence_evidence",
+                      f"presence evidence {r.get('evidence')!r} must be "
+                      f"{PRESENCE_EVIDENCE!r}: the file holds only cholera confirmed "
+                      f"present with no count", row=i)
+        si = to_index(r.get("source_index"))
+        if si is None or si not in meta:
+            rep.error(iso, "presence_source_index",
+                      f"presence source_index {r.get('source_index')!r} is not a "
+                      f"metadata_ai.csv Index", row=i)
+        else:
+            want = (meta[si].get("Source") or "").strip()
+            if (r.get("source") or "").strip() != want:
+                rep.error(iso, "presence_source_mismatch",
+                          f"presence source {r.get('source')!r} != metadata Index {si} "
+                          f"Source {want!r}", row=i)
+        cw = to_num(r.get("confidence_weight"))
+        if not isinstance(cw, float) or not (0.1 <= cw <= 1.0):
+            rep.error(iso, "presence_confidence",
+                      f"presence confidence_weight {r.get('confidence_weight')!r} must be "
+                      f"a number in 0.1-1.0", row=i)
+        elif si in meta:
+            lvl = reliability_level(meta[si].get("Reliability_Level"))
+            hi = confidence_ceiling(lvl)
+            if hi is not None and cw > hi + 1e-9:
+                rep.error(iso, "presence_confidence_above_ceiling",
+                          f"presence confidence_weight={cw:g} exceeds the ceiling {hi:g} "
+                          f"for a Level {lvl} source", row=i)
+        if (r.get("source_database") or "").strip() != "AI":
+            rep.error(iso, "presence_source_database",
+                      f"presence source_database {r.get('source_database')!r} must be AI",
+                      row=i)
+        notes = r.get("processing_notes") or ""
+        if tag and tag not in notes:
+            rep.error(iso, "pilot_tag_missing_presence",
+                      f"presence record lacks the pilot tag {tag} in processing_notes",
+                      row=i)
+        m = PRESENCE_NON_REPORTING_RE.search(notes)
+        if m:
+            rep.warn(iso, "presence_non_reporting",
+                     f"presence record says {m.group(0)!r}: this file holds only cholera "
+                     f"confirmed present; a period that was not reported on belongs in "
+                     f"the search log (retract with py/revise_observation.py --presence "
+                     f"--delete if the record does not assert presence)", row=i)
+        key = (loc, (r.get("TL") or "").strip(), (r.get("TR") or "").strip(),
+               (r.get("source_index") or "").strip())
+        if key in seen:
+            rep.warn(iso, "presence_duplicate",
+                     f"same Location, period and source as presence line {seen[key]}", row=i)
+        else:
+            seen[key] = i
+    check_abs_paths(iso, "cholera_presence_ai.csv", rows, rep)
+    return rows
+
+
+def check_side_files(iso, cdir, data_rows, rep):
+    """Tombstones and review files: one schema for retracted presence, no
+    local paths anywhere, and a note when a live row reuses a retracted Index."""
+    tomb, err = read_csv(cdir / "retracted_rows_ai.csv") \
+        if (cdir / "retracted_rows_ai.csv").exists() else ([], None)
+    if err:
+        rep.error(iso, "tombstone_readable", f"retracted_rows_ai.csv: {err}")
+    tomb = tomb or []
+    check_abs_paths(iso, "retracted_rows_ai.csv", tomb, rep, ident_col="Index")
+    live = {to_index(r.get("Index")) for r in data_rows} - {None}
+    reused = sorted({to_index(t.get("Index")) for t in tomb} & live)
+    if reused:
+        rep.info(iso, "retracted_index_reused",
+                 f"{len(reused)} live row(s) carry the Index of a retracted row "
+                 f"(allocated before add_observation.py skipped tombstoned Indices): "
+                 f"{reused[:12]}{'...' if len(reused) > 12 else ''}")
+    rp = cdir / "retracted_presence_ai.csv"
+    if rp.exists():
+        rows, err = read_csv(rp)
+        if err:
+            rep.error(iso, "retracted_presence_format", f"retracted_presence_ai.csv: {err}")
+        header = [k for k in (rows[0] if rows else {}) if k != "_line"]
+        if not rows:
+            with open(rp, newline="", encoding="utf-8-sig") as fh:
+                header = next(csv.reader(fh), [])
+        if header != RETRACT_PRESENCE_COLUMNS or b"\r\n" in rp.read_bytes():
+            rep.error(iso, "retracted_presence_format",
+                      f"retracted_presence_ai.csv must have columns "
+                      f"{RETRACT_PRESENCE_COLUMNS} and LF line endings "
+                      f"(py/repair_data_integrity.py retracted_presence_normalise)")
+        check_abs_paths(iso, "retracted_presence_ai.csv", rows or [], rep)
+    for name in ("attribution_review.csv", "sentinel_positivity_ai.csv"):
+        if (cdir / name).exists():
+            rows, _ = read_csv(cdir / name)
+            check_abs_paths(iso, name, rows or [], rep)
+
+
+def _plain_rows(path):
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        return list(csv.DictReader(fh))
+
+
+def check_zero_contradictions(iso, cdir, zero_rows, ai_rows, pres_rows, rep):
+    """WARN zero_contradicted: a zero row (sCh = 0) whose window fully contains
+    a positive count (JHU, WHO or AI layer) or a presence record at the same
+    or a nested location, unless its processing_notes cite that record in the
+    canonical form ('contradicted by AI 3361', 'contradicted by PRESENCE
+    2008-01-01..2008-12-31'; see py/data_rules.py)."""
+    if not zero_rows:
+        return
+    recs = []
+    for layer, rows in (("JHU", _plain_rows(cdir / "cholera_data_jhu.csv")),
+                        ("WHO", _plain_rows(cdir / "cholera_data_who.csv")),
+                        ("AI", ai_rows)):
+        for r in rows:
+            counts = {f: parse_count(r.get(f))[0] for f in ("sCh", "cCh", "deaths")}
+            if not any(isinstance(v, (int, float)) and v > 0 for v in counts.values()):
+                continue
+            tl, tr = parse_date(r.get("TL")), parse_date(r.get("TR"))
+            if not tl or not tr or tl > tr:
+                continue
+            n = to_index(r.get("Index"))
+            ident = (layer, str(n) if n is not None else (r.get("Index") or "").strip())
+            desc = (f"{layer} {ident[1]} ({(r.get('Location') or '').strip()} {tl}..{tr}, "
+                    + ", ".join(f"{k}={v}" for k, v in counts.items() if v) + ")")
+            recs.append((location_key(r.get("Location")), tl, tr, ident, desc))
+    for r in pres_rows:
+        tl, tr = parse_date(r.get("TL")), parse_date(r.get("TR"))
+        if not tl or not tr or tl > tr:
+            continue
+        span = f"{r.get('TL').strip()}..{r.get('TR').strip()}"
+        recs.append((location_key(r.get("Location")), tl, tr, ("PRESENCE", span),
+                     f"PRESENCE {span} ({(r.get('Location') or '').strip()})"))
+    by_prefix = defaultdict(list)
+    for rec in recs:
+        for n in range(1, len(rec[0]) + 1):
+            by_prefix[rec[0][:n]].append(rec)
+    starts = {}
+    for k, lst in by_prefix.items():
+        lst.sort(key=lambda x: x[1])
+        starts[k] = [x[1] for x in lst]
+    for i, r, ztl, ztr in zero_rows:
+        key = location_key(r.get("Location"))
+        lst = by_prefix.get(key)
+        if not lst:
+            continue
+        lo, hi = bisect_left(starts[key], ztl), bisect_right(starts[key], ztr)
+        hits = [x for x in lst[lo:hi] if x[2] <= ztr]
+        if not hits:
+            continue
+        cited = contradiction_citations(r.get("processing_notes"))
+        uncited = [x for x in hits if x[3] not in cited]
+        if not uncited:
+            continue
+        shown = "; ".join(x[4] for x in uncited[:5])
+        more = f" and {len(uncited) - 5} more" if len(uncited) > 5 else ""
+        first = uncited[0][3]
+        rep.warn(iso, "zero_contradicted",
+                 f"zero row {(r.get('Location') or '').strip()} {ztl}..{ztr} (Index "
+                 f"{(r.get('Index') or '').strip()}) contains {len(uncited)} positive "
+                 f"record(s) its notes do not cite: {shown}{more}. Adjudicate against the "
+                 f"sources (trim or split the zero window, correct its evidence label, or "
+                 f"retract it), then cite each record in its notes as 'contradicted by "
+                 f"{first[0]} {first[1]}' with the reason", row=i)
+
+
 def validate_country(iso, rep):
     cdir = DATA / iso
     data_path = cdir / "cholera_data_ai.csv"
@@ -407,6 +620,7 @@ def validate_country(iso, rep):
 
     # ---- metadata structure & index integrity -------------------------------
     meta_index = {}
+    meta_level = {}
     if meta_missing:
         rep.error(iso, "metadata_unusable",
                   "no usable metadata_ai.csv, so dual-reference integrity "
@@ -442,6 +656,7 @@ def validate_country(iso, rep):
             # Keyed on int, so '01' and '1' resolve to the same source rather
             # than producing a phantom orphan plus a phantom index gap.
             meta_index[n] = (m.get("Source") or "").strip()
+            meta_level[n] = reliability_level(m.get("Reliability_Level"))
 
             url = (m.get("URL") or "").strip()
             if not url:
@@ -491,6 +706,7 @@ def validate_country(iso, rep):
     seen_periods = {}
     used_sources = set()
     seen_data_idx = set()
+    zero_rows = []
     t = today()
 
     for r in data_rows:
@@ -532,18 +748,14 @@ def validate_country(iso, rep):
                           f"Location {loc!r} uses prefix {parts[0]}::, but {iso} "
                           f"accepts only {scope.accept_prefixes(iso)} "
                           f"(reference/pipeline_countries.json)", row=i)
-            # Match per SEGMENT, anchored at segment start, so a token cannot
-            # fire on a substring inside a legitimate place name.
-            for seg in parts[2:]:
-                segl = seg.strip().lower().replace(" ", "_")
-                hit = next((tok for tok in PROHIBITED_LOCATION_TOKENS
-                            if segl == tok or segl.startswith(tok + "_")
-                            or segl.endswith("_" + tok)), None)
-                if hit:
-                    rep.error(iso, "location_prohibited",
-                              f"Location {loc!r} has a non-geographic segment "
-                              f"{seg!r} (matched {hit!r})", row=i)
-                    break
+            # Whole WORDS of each component below the country, never
+            # substrings, so a token cannot fire inside a legitimate place
+            # name ('Mbabane_Village_East', 'Heritage_Park').
+            hit = prohibited_location_token(loc)
+            if hit:
+                rep.error(iso, "location_prohibited",
+                          f"Location {loc!r} names a non-geographic category "
+                          f"(matched {hit!r})", row=i)
 
         # -- dates ------------------------------------------------------------
         if tl is None:
@@ -574,18 +786,27 @@ def validate_country(iso, rep):
                      f"durations under two weeks for manual review", row=i)
 
         # -- counts -----------------------------------------------------------
-        deaths, sch, cch = to_num(r.get("deaths")), to_num(r.get("sCh")), to_num(r.get("cCh"))
-        for name, v in (("deaths", deaths), ("sCh", sch), ("cCh", cch)):
-            if v == "BAD":
-                rep.error(iso, f"{name}_nonnumeric", f"{name}={r.get(name)!r} is not numeric", row=i)
-            elif isinstance(v, float):
-                if v < 0:
-                    rep.error(iso, f"{name}_negative", f"{name}={v} is negative", row=i)
-                elif v != int(v):
-                    rep.warn(iso, f"{name}_noninteger", f"{name}={v} is not an integer", row=i)
-
-        num = lambda v: v if isinstance(v, float) else None  # noqa: E731
-        d, s, c = num(deaths), num(sch), num(cch)
+        # Non-negative integers written as digits (CLAUDE.md "Data Type
+        # Standards"). A whole number stored as a float ('1793.0') is an ERROR
+        # too: py/repair_data_integrity.py rewrites it mechanically.
+        vals, unreadable = {}, set()
+        for name in ("deaths", "sCh", "cCh"):
+            v, prob = parse_count(r.get(name))
+            raw = (r.get(name) or "").strip()
+            if prob == "nonnumeric":
+                unreadable.add(name)
+                rep.error(iso, f"{name}_nonnumeric", f"{name}={raw!r} is not numeric", row=i)
+            elif prob == "negative":
+                rep.error(iso, f"{name}_negative", f"{name}={raw} is negative", row=i)
+            elif prob == "fractional":
+                rep.error(iso, f"{name}_noninteger", f"{name}={raw} is not a whole number",
+                          row=i)
+            elif prob == "format":
+                rep.error(iso, f"{name}_noninteger",
+                          f"{name}={raw!r} is a whole number stored as a float; write "
+                          f"{v} (py/repair_data_integrity.py count_float_to_int)", row=i)
+            vals[name] = float(v) if v is not None and prob != "nonnumeric" else None
+        d, s, c = vals["deaths"], vals["sCh"], vals["cCh"]
 
         # The `s > 0` guard used to suppress these exactly where they matter
         # most: deaths=500 with sCh=0 is both a mathematical impossibility and
@@ -610,13 +831,15 @@ def validate_country(iso, rep):
                       "being zero-filled into false negatives downstream; move them "
                       "to cholera_presence_ai.csv", row=i)
 
-        # A zero row: every count that IS present is 0, and at least one is
-        # present. Requiring an explicit deaths=0 misclassified real rows -
-        # e.g. a documented absence recorded as sCh=0 with deaths left blank
-        # was treated as a non-zero multi-year aggregate and simultaneously
-        # escaped the zero-row evidence checks.
+        # Every count that IS present is 0, and at least one is present: the
+        # row asserts absence (exempt from the multi-year aggregate cap; the
+        # pilot no-zero rule). Requiring an explicit deaths=0 misclassified
+        # real rows.
         present = [v for v in (d, s, c) if v is not None]
         is_zero = bool(present) and all(v == 0 for v in present)
+        # A zero row as the weekly builder reads it: explicit sCh = 0 and no
+        # positive count. This is what needs an evidence label.
+        zero_row = is_zero_row(s, c, d)
 
         # confidence_weight is needed by the period and CFR rules below.
         cw = to_num(r.get("confidence_weight"))
@@ -629,6 +852,18 @@ def validate_country(iso, rep):
         elif not (0.1 <= cw <= 1.0):
             rep.error(iso, "confidence_out_of_range",
                       f"confidence_weight={cw} outside 0.1-1.0", row=i)
+        else:
+            # The reliability band is a ceiling: a row cannot be more reliable
+            # than the source it cites. Zero rows use the absence scale (WHO
+            # 1.0 / academic 0.9 / government 0.8 / inferred 0.7).
+            si_lvl = meta_level.get(to_index(r.get("source_index")))
+            hi = confidence_ceiling(si_lvl, zero_row=zero_row)
+            if hi is not None and cw > hi + 1e-9:
+                rep.error(iso, "confidence_above_ceiling",
+                          f"confidence_weight={cw:g} exceeds the ceiling {hi:g} for a "
+                          f"{'zero' if zero_row else 'count'} row citing a Level {si_lvl} "
+                          f"source (py/repair_data_integrity.py confidence_ceiling_cap; or "
+                          f"cite a higher-tier source carrying the same figures)", row=i)
 
         # -- multi-year aggregation ------------------------------------------
         # Multi-year ZERO rows are mandated by the Agent 3 spec ("create ONE entry
@@ -652,17 +887,11 @@ def validate_country(iso, rep):
                          row=i)
 
         # -- CFR --------------------------------------------------------------
-        cfr = to_num(r.get("CFR"))
-        if cfr == "BAD":
-            rep.error(iso, "CFR_nonnumeric", f"CFR={r.get('CFR')!r} is not numeric", row=i)
-        elif isinstance(cfr, float):
-            if not (0 <= cfr <= 100):
-                rep.error(iso, "CFR_out_of_range", f"CFR={cfr} outside 0-100", row=i)
-            if d is not None and s is not None and s > 0:
-                expected = d / s * 100
-                if abs(expected - cfr) > 0.6:
-                    rep.warn(iso, "CFR_inconsistent",
-                             f"CFR={cfr} but deaths/sCh implies {expected:.2f}", row=i)
+        # Computed from the row's own counts (deaths/sCh x 100), never typed:
+        # within 0.1 percentage points, and blank when sCh or deaths is blank.
+        prob = cfr_problem(r.get("CFR"), s, d)
+        if prob and not (prob[0] == "CFR_uncomputable" and unreadable & {"sCh", "deaths"}):
+            rep.error(iso, prob[0], prob[1], row=i)
         if d is not None and s is not None and s >= CFR_SMALL_DENOM:
             implied = d / s * 100
             # CLAUDE.md puts high CFR in the "flag for manual review" bucket and
@@ -721,16 +950,25 @@ def validate_country(iso, rep):
                      "quote supporting the interpretation", row=i)
         if pilot:
             check_pilot_row(iso, r, i, notes, is_zero, rep, pilot_ctx)
-        if is_zero:
+        if zero_row:
+            label = zero_evidence(notes)
             if not notes.strip():
                 rep.error(iso, "zero_row_undocumented",
                           "zero-transmission row has empty processing_notes; evidence "
                           "type and surveillance status are mandatory", row=i)
-            elif not ZERO_EVIDENCE_RE.search(notes):
-                rep.warn(iso, "zero_row_no_evidence_type",
-                         f"zero row lacks an evidence label ({'/'.join(ZERO_EVIDENCE_TYPES)}); "
-                         f"without one, a documented absence cannot be distinguished "
-                         f"from an unobserved gap downstream", row=i)
+            elif label not in ZERO_LABELS_OK:
+                why = ("Surveillance_Gap is not a zero label: nobody was looking, which is "
+                       "missing data - retract the row and leave the period empty"
+                       if label == "gap" else
+                       "without one, a documented absence cannot be distinguished from an "
+                       "unobserved gap downstream")
+                rep.error(iso, "zero_row_no_evidence_type",
+                          f"zero row (sCh=0) lacks a canonical 'Evidence type: "
+                          f"{'|'.join(ZERO_EVIDENCE_TYPES)}' label as "
+                          f"py/build_weekly_timeseries.py reads it (read: {label}); {why}",
+                          row=i)
+            if tl and tr:
+                zero_rows.append((i, r, tl, tr))
 
         # -- duplicates -------------------------------------------------------
         key = (loc, r.get("TL"), r.get("TR"), r.get("sCh"), r.get("deaths"), r.get("cCh"))
@@ -807,6 +1045,13 @@ def validate_country(iso, rep):
                 f"(rows {','.join(rows)}); processing_notes must state which level "
                 f"is primary to prevent double-counting"
                 + (" - documented" if documented else ""))
+
+    # ---- presence records, side files, local paths, contradicted zeros -----
+    pres_rows = check_presence(iso, cdir, meta_rows, rep)
+    check_side_files(iso, cdir, data_rows, rep)
+    check_abs_paths(iso, "cholera_data_ai.csv", data_rows, rep, ident_col="Index")
+    check_abs_paths(iso, "metadata_ai.csv", meta_rows, rep, ident_col="Index")
+    check_zero_contradictions(iso, cdir, zero_rows, data_rows, pres_rows, rep)
 
     # ---- orphaned metadata --------------------------------------------------
     for idx, name in sorted(meta_index.items()):
