@@ -247,7 +247,13 @@ def load_all_weekly_rows(iso, data_dir, national_only=False):
             continue
         with open(f, newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
-                if national_only and row.get("Location", "").strip() not in national:
+                loc = row.get("Location", "").strip()
+                # Another country's row filed here (ZAF JHU #55 is Zimbabwe's
+                # 2008 outbreak) must not shape this country's template or the
+                # regional pools.
+                if not scope.location_belongs(loc, iso):
+                    continue
+                if national_only and loc not in national:
                     continue
                 tl = parse_date(row.get("TL", ""))
                 tr = parse_date(row.get("TR", ""))

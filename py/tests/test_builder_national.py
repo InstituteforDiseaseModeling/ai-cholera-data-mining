@@ -317,3 +317,13 @@ def test_presence_vetoes_inferred_and_assumed_zeros_only(b):
     assert (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
     b.write_presence_review(ISO, [], b.test_data / "out")
     assert not (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
+
+
+def test_rows_of_another_country_are_never_read(b):
+    # ZAF JHU #55 carries Location AFR::ZWE (Zimbabwe's 2008 outbreak)
+    write(b.test_data, "jhu", [row("2008-08-04", "2008-08-10", sch=35931, loc="AFR::ZWE",
+                                   notes=JHU_NONPRIMARY),
+                               row("2008-08-11", "2008-08-17", sch=7, notes=JHU_PRIMARY)])
+    s, _ = build(b)
+    assert (2008, 32) not in s and s[(2008, 33)]["sch"] == 7
+    assert [r[2] for r in b.load_all_weekly_rows(ISO, b.test_data / ISO)] == [7]
