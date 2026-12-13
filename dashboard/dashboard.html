@@ -1104,6 +1104,11 @@
             color: #92400e;
             border: 1px solid #d97706;
         }
+
+        .agent-unknown {
+            color: #5c636a;
+            font-size: 0.75rem;
+        }
         
         .reliability-badge {
             padding: 0.2rem 0.5rem;
@@ -2499,14 +2504,14 @@ observation, including years held out of the typed series. Not yet suitable for 
                         <table id="metadata-table" class="data-table">
                             <thead>
                                 <tr>
-                                    <th onclick="sortMetadataTable(0)">Index <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(1)">Source <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(2)">Description <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(3)">Data Start <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(4)">Data Stop <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(5)">Data Type <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(6)">Agent <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortMetadataTable(7)">Source Reliability <i class="fas fa-sort"></i></th>
+                                    <th onclick="sortMetadataTable(0)" tabindex="0" data-type="num">Index <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(1)" tabindex="0" data-type="text">Source <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(2)" tabindex="0" data-type="text">Description <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(3)" tabindex="0" data-type="date">Data Start <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(4)" tabindex="0" data-type="date">Data Stop <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(5)" tabindex="0" data-type="text">Data Type <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(6)" tabindex="0" data-type="num">Agent <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortMetadataTable(7)" tabindex="0" data-type="num">Source Reliability <i class="fas fa-sort" aria-hidden="true"></i></th>
                                 </tr>
                             </thead>
                             <tbody id="metadata-table-body">
@@ -2541,15 +2546,15 @@ observation, including years held out of the typed series. Not yet suitable for 
                         <table id="cholera-data-table" class="data-table">
                             <thead>
                                 <tr>
-                                    <th onclick="sortCholeraTable(0)">Index <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(1)">Location <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(2)">Date Start <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(3)">Date Stop <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(4)">Suspected Cases <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(5)">Deaths <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(6)">CFR (%) <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(7)">Source <i class="fas fa-sort"></i></th>
-                                    <th onclick="sortCholeraTable(8)">Confidence <i class="fas fa-sort"></i></th>
+                                    <th onclick="sortCholeraTable(0)" tabindex="0" data-type="num">Index <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(1)" tabindex="0" data-type="text">Location <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(2)" tabindex="0" data-type="date">Date Start <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(3)" tabindex="0" data-type="date">Date Stop <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(4)" tabindex="0" data-type="num">Suspected Cases <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(5)" tabindex="0" data-type="num">Deaths <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(6)" tabindex="0" data-type="num">CFR (%) <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(7)" tabindex="0" data-type="text">Source <i class="fas fa-sort" aria-hidden="true"></i></th>
+                                    <th onclick="sortCholeraTable(8)" tabindex="0" data-type="num">Confidence <i class="fas fa-sort" aria-hidden="true"></i></th>
                                 </tr>
                             </thead>
                             <tbody id="cholera-data-table-body">
@@ -2633,11 +2638,9 @@ observation, including years held out of the typed series. Not yet suitable for 
             // Sort countries alphabetically
             allDataCountries.sort();
             
-            // Find country names from countryData
+            // Country names from the embedded checklist
             const countryMap = {};
-            countryData.forEach(country => {
-                countryMap[country.iso] = country.country;
-            });
+            parseCompletionChecklist().forEach(c => { countryMap[c.iso] = c.name; });
             
             // Add options to both dropdowns
             allDataCountries.forEach(iso => {
@@ -2662,190 +2665,121 @@ observation, including years held out of the typed series. Not yet suitable for 
             });
         }
         
-        // Map Discovery_Method to Agent number
-        function getAgentFromDiscoveryMethod(discoveryMethod) {
-            const method = discoveryMethod.toLowerCase();
-            
-            // Agent 1 - Baseline Collector
-            if (method.includes('systematic search') || 
-                method.includes('academic literature') ||
-                method.includes('baseline')) {
-                return { number: 1, name: 'Baseline' };
-            }
-            
-            // Agent 2 - Geographic Expansion
-            if (method.includes('geographic') || 
-                method.includes('provincial') || 
-                method.includes('district') ||
-                method.includes('regional') ||
-                method.includes('subnational')) {
-                return { number: 2, name: 'Geographic' };
-            }
-            
-            // Agent 3 - Zero-Transmission Validator
-            if (method.includes('zero-transmission') || 
-                method.includes('absence') ||
-                method.includes('cholera-free')) {
-                return { number: 3, name: 'Zero-Trans' };
-            }
-            
-            // Agent 4 - Obscure Sources
-            if (method.includes('historical') || 
-                method.includes('archive') ||
-                method.includes('obscure') ||
-                method.includes('colonial')) {
-                return { number: 4, name: 'Obscure' };
-            }
-            
-            // Agent 5 - Cross-Reference
-            if (method.includes('cross-reference') || 
-                method.includes('cross reference') ||
-                method.includes('triangulation') ||
-                method.includes('validation')) {
-                return { number: 5, name: 'Cross-Ref' };
-            }
-            
-            // Agent 6 - Gap Context
-            if (method.includes('gap context') || 
-                method.includes('gap investigation') ||
-                method.includes('context')) {
-                return { number: 6, name: 'Gap Context' };
-            }
-            
-            // Agent 7 - Quality Audit
-            if (method.includes('quality') || 
-                method.includes('audit') ||
-                method.includes('final validation')) {
-                return { number: 7, name: 'Quality' };
-            }
-            
-            // Default - Unknown agent
-            return { number: 0, name: 'Unknown' };
+        // Which agent registered a source, as its Discovery_Method note states it:
+        // the agent the note opens with ("Agent 5 batch 1 q14: ..."), or the one
+        // agent its batch tags name ("... (Agent 3 batch 2 Q5)"). A mention of
+        // another agent's earlier work ("Agent 2's cache", "lead from Agent 1")
+        // does not count. A note naming no agent, or several, gives 0 (Unknown):
+        // the column never guesses.
+        const AGENT_NAMES = ['', 'Baseline Collector', 'Geographic Expansion Specialist', 'Zero-Transmission Validator',
+                             'Obscure Source Explorer', 'Cross-Reference Integrator', 'Gap Context Investigator', 'Quality Auditor'];
+        const AGENT_MENTION = /\bagent[\s_#-]*([1-7])\b/gi;
+        const AGENT_LEAD = /^[\s(\[]*(?:\[[^\]]*\]\s*)*agent[\s_#-]*[1-7]\b/i;
+        const AGENT_TAG = /^[\s,]*(?:batch|b\d|session|cycle|continuation|attempt|recency|q\d)/i;
+        const AGENT_REF_AFTER = /^(?:['’]s\b|(?:\s+[\w.-]+)?\s+(?:cache|cached|list|log|lead|leads|download|downloads|handover|had|concluded|harvested|route|could)\b)/i;
+        const AGENT_REF_BEFORE = /\b(?:from|of|which|lead:?|route|(?:flagged|identified|noted|cached|listed|recorded|downloaded)\s+by)\s+$/i;
+        function agentOf(note) {
+            const t = note || '';
+            const ms = Array.from(t.matchAll(AGENT_MENTION), m => {
+                const after = t.slice(m.index + m[0].length, m.index + m[0].length + 30);
+                return { n: +m[1], tag: AGENT_TAG.test(after),
+                         ref: AGENT_REF_AFTER.test(after) || AGENT_REF_BEFORE.test(t.slice(Math.max(0, m.index - 24), m.index)) };
+            });
+            if (ms.length && !ms[0].ref && AGENT_LEAD.test(t)) return ms[0].n;
+            const actors = new Set(ms.filter(m => !m.ref).map(m => m.n));
+            const tagged = ms.filter(m => !m.ref && m.tag);
+            return actors.size === 1 && tagged.length ? tagged[0].n : 0;
         }
-        
-        // Load metadata for selected country
+
+        // Date_Range is free text. It is split into start and stop only at an
+        // explicit separator: " to " outside brackets ("2025-01-07 to 2025-03-11",
+        // "to 2012-03-01"), "/" or ".." between ISO dates, or a hyphen between two
+        // years ("2008-2020"). Anything else ("1972-11 (to 13 Nov 1972)",
+        // "23-29 June 2025") is shown whole as both start and stop.
+        const ISO_RANGE = /^(\d{4}(?:-\d{2}){0,2})\s*(?:\/|\.\.)\s*(\d{4}(?:-\d{2}){0,2})$/;
+        function splitDateRange(text) {
+            const t = (text || '').trim();
+            if (!t) return ['-', '-'];
+            const m = t.match(/^(\d{4})\s*[-–]\s*(\d{4})$/) || t.match(ISO_RANGE);
+            if (m) return [m[1], m[2]];
+            let masked = t, prev;
+            do { prev = masked; masked = masked.replace(/\([^()]*\)|\[[^\[\]]*\]/g, s => '_'.repeat(s.length)); } while (masked !== prev);
+            const to = masked.includes(';') ? null : /(?:^|\s)to\s+/i.exec(masked);
+            if (!to) return [t, t];
+            return [t.slice(0, to.index).trim() || '-', t.slice(to.index + to[0].length).trim() || '-'];
+        }
+        // Sort keys of the Data Start and Data Stop cells: each cell's first
+        // ISO-style date or year ("1980" for "2 October 1980"). A range shown
+        // whole in both cells sorts by its earliest and its latest date.
+        function dateKeys(start, stop) {
+            const dates = s => (s || '').match(/\b\d{4}(?:-\d{2}){0,2}\b/g) || [];
+            if (start !== stop) return [dates(start)[0] || '', dates(stop)[0] || ''];
+            const d = dates(start).sort();
+            return [d[0] || '', d[d.length - 1] || ''];
+        }
+
+        // Load metadata for selected country. Columns are found by name, and every
+        // value goes through escapeHTML: descriptions hold quotes and "<" signs.
         function loadMetadataForCountry() {
             const select = document.getElementById('metadata-country-select');
             const selectedISO = select.value;
-            
+
             const placeholder = document.getElementById('metadata-placeholder');
             const tableWrapper = document.getElementById('metadata-table-container');
             const tableBody = document.getElementById('metadata-table-body');
             const countSpan = document.getElementById('metadata-count');
-            
-            if (!selectedISO) {
-                placeholder.style.display = 'flex';
-                tableWrapper.style.display = 'none';
-                countSpan.textContent = '0 sources';
-                return;
-            }
-            
-            // Get the metadata for the selected country
-            const metadataCSV = embeddedMetadata[selectedISO];
-            
+            const metadataCSV = selectedISO ? embeddedMetadata[selectedISO] : null;
+            resetSort('metadata-table');
+
             if (!metadataCSV) {
                 placeholder.style.display = 'flex';
                 tableWrapper.style.display = 'none';
                 countSpan.textContent = '0 sources';
                 return;
             }
-            
-            // Parse CSV data
-            const lines = metadataCSV.trim().split('\n');
-            const headers = lines[0].split(',');
-            
-            // Clear table body
-            tableBody.innerHTML = '';
-            
-            // Process each data row
+
+            const rows = parseCSVText(metadataCSV.trim());
+            const headers = rows[0] || [];
+            const col = name => headers.indexOf(name);
+            const ci = {idx: col('Index'), src: col('Source'), url: col('URL'), desc: col('Description'),
+                        range: col('Date_Range'), type: col('Data_Type'), rel: col('Reliability_Level'),
+                        how: col('Discovery_Method')};
+            const get = (r, k) => (ci[k] >= 0 && r[ci[k]] !== undefined) ? r[ci[k]] : '';
+
+            const parts = [];
             let rowCount = 0;
-            for (let i = 1; i < lines.length; i++) {
-                const row = parseCSVRow(lines[i]);
-                if (row.length < headers.length) continue;
-                
+            for (let i = 1; i < rows.length; i++) {
+                const r = rows[i];
+                if (r.length < headers.length) continue;
                 rowCount++;
-                const tr = document.createElement('tr');
-                
-                // Build table row with specific columns matching headers
-                const indexCol = row[0]; // Index
-                const sourceCol = row[1]; // Source
-                const urlCol = row[2]; // URL
-                const descriptionCol = row[3]; // Description
-                const dateRangeCol = row[4]; // Date_Range
-                const dataTypeCol = row[5]; // Data_Type
-                const reliabilityCol = row[7]; // Reliability_Level
-                const discoveryMethodCol = row[13]; // Discovery_Method
-                
-                // Parse date range into start and stop
-                let dataStart = '-';
-                let dataStop = '-';
-                if (dateRangeCol && dateRangeCol.includes(' to ')) {
-                    const dates = dateRangeCol.split(' to ');
-                    dataStart = dates[0] || '-';
-                    dataStop = dates[1] || '-';
-                } else if (dateRangeCol && dateRangeCol.includes('-') && dateRangeCol.length > 4) {
-                    // Handle formats like "2015-2023" or "2019-2020"
-                    const yearMatch = dateRangeCol.match(/^(\d{4})-(\d{4})$/);
-                    if (yearMatch) {
-                        dataStart = yearMatch[1];
-                        dataStop = yearMatch[2];
-                    } else if (dateRangeCol.match(/^\d{4}-\d{2}-\d{2}$/)) {
-                        // Single date in YYYY-MM-DD format
-                        dataStart = dateRangeCol;
-                        dataStop = dateRangeCol;
-                    } else {
-                        // Other hyphenated formats
-                        const parts = dateRangeCol.split('-');
-                        if (parts.length === 2) {
-                            dataStart = parts[0];
-                            dataStop = parts[1];
-                        } else {
-                            dataStart = dateRangeCol;
-                            dataStop = dateRangeCol;
-                        }
-                    }
-                } else if (dateRangeCol) {
-                    // Handle single years or other formats
-                    dataStart = dateRangeCol;
-                    dataStop = dateRangeCol;
-                }
-                
-                // Get agent info from discovery method
-                const agentInfo = getAgentFromDiscoveryMethod(discoveryMethodCol);
-                const agentBadge = agentInfo.number > 0 
-                    ? `<span class="agent-badge agent-${agentInfo.number}" title="Agent ${agentInfo.number}: ${agentInfo.name}">A${agentInfo.number}</span>` 
-                    : '-';
-                
-                // Map reliability level to tier badge
-                let tierBadge = '';
-                const reliabilityLower = reliabilityCol.toLowerCase();
-                if (reliabilityLower.includes('level 1')) {
-                    tierBadge = '<span class="level-badge level-1">Tier 1</span>';
-                } else if (reliabilityLower.includes('level 2')) {
-                    tierBadge = '<span class="level-badge level-2">Tier 2</span>';
-                } else if (reliabilityLower.includes('level 3')) {
-                    tierBadge = '<span class="level-badge level-3">Tier 3</span>';
-                } else if (reliabilityLower.includes('level 4')) {
-                    tierBadge = '<span class="level-badge level-4">Tier 4</span>';
-                } else {
-                    tierBadge = reliabilityCol;
-                }
-                
-                tr.innerHTML = `
-                    <td>${indexCol}</td>
-                    <td><a href="${urlCol}" target="_blank" class="data-link" title="${sourceCol}">${sourceCol}</a></td>
-                    <td title="${descriptionCol}">${descriptionCol.length > 100 ? descriptionCol.substring(0, 100) + '...' : descriptionCol}</td>
-                    <td>${dataStart}</td>
-                    <td>${dataStop}</td>
-                    <td>${dataTypeCol}</td>
-                    <td style="text-align: center;">${agentBadge}</td>
-                    <td>${tierBadge}</td>
-                `;
-                
-                tableBody.appendChild(tr);
+
+                const name = get(r, 'src'), url = get(r, 'url'), desc = get(r, 'desc');
+                const [start, stop] = splitDateRange(get(r, 'range'));
+                const [startKey, stopKey] = dateKeys(start, stop);
+                const agent = agentOf(get(r, 'how'));
+                const level = (/level\s*([1-4])/i.exec(get(r, 'rel')) || [])[1] || '';
+                const link = /^https?:\/\//i.test(url)
+                    ? `<a href="${escapeHTML(url)}" target="_blank" class="data-link" title="${escapeHTML(name)}">${escapeHTML(name)}</a>`
+                    : escapeHTML(name);
+                const agentBadge = agent
+                    ? `<span class="agent-badge agent-${agent}" title="Agent ${agent}: ${AGENT_NAMES[agent]}">A${agent}</span>`
+                    : '<span class="agent-unknown" title="The discovery notes do not say which agent registered this source">Unknown</span>';
+                const tierBadge = level ? `<span class="level-badge level-${level}">Tier ${level}</span>` : escapeHTML(get(r, 'rel'));
+                const shortDesc = desc.length > 100 ? desc.substring(0, 100) + '...' : desc;
+
+                parts.push(`<tr>
+                    <td>${escapeHTML(get(r, 'idx'))}</td>
+                    <td>${link}</td>
+                    <td title="${escapeHTML(desc)}">${escapeHTML(shortDesc)}</td>
+                    <td data-sort="${startKey}">${escapeHTML(start)}</td>
+                    <td data-sort="${stopKey}">${escapeHTML(stop)}</td>
+                    <td>${escapeHTML(get(r, 'type'))}</td>
+                    <td style="text-align: center;" data-sort="${agent || ''}">${agentBadge}</td>
+                    <td data-sort="${level}">${tierBadge}</td>
+                </tr>`);
             }
-            
-            // Update display
+
+            tableBody.innerHTML = parts.join('');
             placeholder.style.display = 'none';
             tableWrapper.style.display = 'block';
             countSpan.textContent = `${rowCount} sources`;
@@ -2896,6 +2830,7 @@ observation, including years held out of the typed series. Not yet suitable for 
             const tableWrapper = document.getElementById('cholera-data-table-container');
             const tableBody = document.getElementById('cholera-data-table-body');
             const countSpan = document.getElementById('cholera-data-count');
+            resetSort('cholera-data-table');
 
             if (!selectedISO) {
                 placeholder.style.display = 'flex';
@@ -2923,13 +2858,14 @@ observation, including years held out of the typed series. Not yet suitable for 
         }
 
         function renderCholeraRows(choleraCSV, metadataCSV, placeholder, tableWrapper, tableBody, countSpan) {
-            // Source URL lookup from the embedded metadata
+            // Source URL lookup from the embedded metadata (Index -> URL)
             const sourceUrlMap = {};
             if (metadataCSV) {
                 const meta = parseCSVText(metadataCSV.trim());
-                for (let i = 1; i < meta.length; i++) {
-                    const m = meta[i];
-                    if (m.length >= 3) sourceUrlMap[m[0]] = { name: m[1], url: m[2] };
+                const mi = (meta[0] || []).indexOf('Index'), mu = (meta[0] || []).indexOf('URL');
+                for (let i = 1; mi >= 0 && mu >= 0 && i < meta.length; i++) {
+                    const url = meta[i][mu] || '';
+                    if (/^https?:\/\//i.test(url)) sourceUrlMap[meta[i][mi]] = url;
                 }
             }
 
@@ -2951,8 +2887,8 @@ observation, including years held out of the typed series. Not yet suitable for 
                 const sourceCol = get(r, 'src');
                 const sourceIndex = ci.sidx >= 0 ? r[ci.sidx] : '';
                 let sourceLink = escapeHTML(sourceCol);
-                if (sourceIndex && sourceUrlMap[sourceIndex] && sourceUrlMap[sourceIndex].url) {
-                    sourceLink = `<a href="${escapeHTML(sourceUrlMap[sourceIndex].url)}" target="_blank" class="data-link" ` +
+                if (sourceIndex && sourceUrlMap[sourceIndex]) {
+                    sourceLink = `<a href="${escapeHTML(sourceUrlMap[sourceIndex])}" target="_blank" class="data-link" ` +
                         `title="${escapeHTML(sourceCol)}">${escapeHTML(sourceCol)}</a>`;
                 }
 
@@ -2984,122 +2920,55 @@ observation, including years held out of the typed series. Not yet suitable for 
             countSpan.textContent = `${rowCount} observations`;
         }
 
-        // Sort metadata table function
-        function sortMetadataTable(columnIndex) {
-            const table = document.getElementById('metadata-table');
-            const tbody = table.querySelector('tbody');
-            const rows = Array.from(tbody.querySelectorAll('tr'));
-            const th = table.querySelectorAll('th')[columnIndex];
-            
-            // Determine current sort direction
-            const isAscending = !th.classList.contains('sort-asc');
-            
-            // Remove sort classes from all headers
-            table.querySelectorAll('th').forEach(header => {
-                header.classList.remove('sort-asc', 'sort-desc');
+        // Column sorting for the Source Metadata and Observations tables. Each
+        // header's data-type says how to compare: "num" as numbers, "date" as
+        // ISO text (a cell's data-sort key when it has one), anything else by
+        // name. Blank cells ("-") stay last in either direction.
+        const textCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        function resetSort(tableId) {
+            document.querySelectorAll(`#${tableId} thead th`).forEach(th => {
+                th.classList.remove('sort-asc', 'sort-desc');
+                th.removeAttribute('aria-sort');
             });
-            
-            // Add appropriate sort class to current header
-            th.classList.add(isAscending ? 'sort-asc' : 'sort-desc');
-            
-            // Sort rows
-            rows.sort((a, b) => {
-                let aValue = a.cells[columnIndex].textContent.trim();
-                let bValue = b.cells[columnIndex].textContent.trim();
-                
-                // Handle numeric sorting for Index column
-                if (columnIndex === 0) {
-                    aValue = parseInt(aValue) || 0;
-                    bValue = parseInt(bValue) || 0;
-                    return isAscending ? aValue - bValue : bValue - aValue;
-                }
-                
-                // Handle date sorting
-                if (columnIndex === 3 || columnIndex === 4) { // Date columns
-                    aValue = aValue === '-' ? '0000-00-00' : aValue;
-                    bValue = bValue === '-' ? '0000-00-00' : bValue;
-                }
-                
-                // Handle Agent column (extract number)
-                if (columnIndex === 6) {
-                    const aMatch = aValue.match(/A(\d+)/);
-                    const bMatch = bValue.match(/A(\d+)/);
-                    aValue = aMatch ? parseInt(aMatch[1]) : 999;
-                    bValue = bMatch ? parseInt(bMatch[1]) : 999;
-                    return isAscending ? aValue - bValue : bValue - aValue;
-                }
-                
-                // String comparison for other columns
-                if (isAscending) {
-                    return aValue > bValue ? 1 : aValue < bValue ? -1 : 0;
-                } else {
-                    return aValue < bValue ? 1 : aValue > bValue ? -1 : 0;
-                }
-            });
-            
-            // Clear tbody and re-append sorted rows
-            tbody.innerHTML = '';
-            rows.forEach(row => tbody.appendChild(row));
         }
-        
-        // Sort cholera data table function
-        function sortCholeraTable(columnIndex) {
-            const table = document.getElementById('cholera-data-table');
-            const tbody = table.querySelector('tbody');
-            const rows = Array.from(tbody.querySelectorAll('tr'));
-            const th = table.querySelectorAll('th')[columnIndex];
-            
-            // Determine current sort direction
-            const isAscending = !th.classList.contains('sort-asc');
-            
-            // Remove sort classes from all headers
-            table.querySelectorAll('th').forEach(header => {
-                header.classList.remove('sort-asc', 'sort-desc');
+        function sortDataTable(tableId, columnIndex) {
+            const table = document.getElementById(tableId);
+            const tbody = table.tBodies[0];
+            const th = table.querySelectorAll('thead th')[columnIndex];
+            const asc = th.getAttribute('aria-sort') !== 'ascending';
+            resetSort(tableId);
+            th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+            th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+
+            const type = th.dataset.type;
+            const keyed = Array.from(tbody.rows, row => {
+                const cell = row.cells[columnIndex];
+                let v = !cell ? '' : cell.dataset.sort !== undefined ? cell.dataset.sort : cell.textContent.trim();
+                if (v === '' || v === '-') v = null;
+                else if (type === 'num') { v = parseFloat(v.replace(/,/g, '')); if (isNaN(v)) v = null; }
+                return { row, v };
             });
-            
-            // Add appropriate sort class to current header
-            th.classList.add(isAscending ? 'sort-asc' : 'sort-desc');
-            
-            // Sort rows
-            rows.sort((a, b) => {
-                let aValue = a.cells[columnIndex].textContent.trim();
-                let bValue = b.cells[columnIndex].textContent.trim();
-                
-                // Handle date sorting
-                if (columnIndex === 1 || columnIndex === 2) { // Date columns
-                    aValue = aValue === '-' ? '0000-00-00' : aValue;
-                    bValue = bValue === '-' ? '0000-00-00' : bValue;
-                }
-                
-                // Handle numeric sorting for cases, deaths, CFR
-                if (columnIndex === 3 || columnIndex === 4 || columnIndex === 5) {
-                    aValue = parseFloat(aValue.replace(',', '')) || 0;
-                    bValue = parseFloat(bValue.replace(',', '')) || 0;
-                    return isAscending ? aValue - bValue : bValue - aValue;
-                }
-                
-                // Handle confidence column (extract number from badge)
-                if (columnIndex === 7) {
-                    const aMatch = aValue.match(/[\d.]+/);
-                    const bMatch = bValue.match(/[\d.]+/);
-                    aValue = aMatch ? parseFloat(aMatch[0]) : 0;
-                    bValue = bMatch ? parseFloat(bMatch[0]) : 0;
-                    return isAscending ? aValue - bValue : bValue - aValue;
-                }
-                
-                // String comparison for other columns
-                if (isAscending) {
-                    return aValue > bValue ? 1 : aValue < bValue ? -1 : 0;
-                } else {
-                    return aValue < bValue ? 1 : aValue > bValue ? -1 : 0;
-                }
+            const dir = asc ? 1 : -1;
+            keyed.sort((a, b) => {
+                if (a.v === null || b.v === null) return (a.v === null) - (b.v === null);
+                if (type === 'num') return dir * (a.v - b.v);
+                if (type === 'date') return dir * (a.v < b.v ? -1 : a.v > b.v ? 1 : 0);
+                return dir * textCollator.compare(a.v, b.v);
             });
-            
-            // Clear tbody and re-append sorted rows
-            tbody.innerHTML = '';
-            rows.forEach(row => tbody.appendChild(row));
+            const frag = document.createDocumentFragment();
+            keyed.forEach(k => frag.appendChild(k.row));
+            tbody.appendChild(frag);
         }
-        
+        function sortMetadataTable(columnIndex) { sortDataTable('metadata-table', columnIndex); }
+        function sortCholeraTable(columnIndex) { sortDataTable('cholera-data-table', columnIndex); }
+        // Sortable headers take focus (tabindex="0"); Enter or Space sorts, as a click does.
+        document.addEventListener('keydown', e => {
+            if (e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return;
+            if (!(e.target instanceof Element) || !e.target.matches('th[tabindex]')) return;
+            e.preventDefault();
+            e.target.click();
+        });
+
         // Sort table function
         // sortTable() removed with the old #countryTable; the replacement carries its own scoped sorter.
 
@@ -3176,24 +3045,17 @@ observation, including years held out of the typed series. Not yet suitable for 
             
         });
         
-        // Function to parse the completion checklist CSV and build countries array
+        // Countries from the embedded completion checklist (columns found by name)
         function parseCompletionChecklist() {
-            const lines = completionChecklistCSV.trim().split('\n');
-            const headers = lines[0].split(',');
-            const countries = [];
-            
-            for (let i = 1; i < lines.length; i++) {
-                const values = parseCSVRow(lines[i]);
-                if (values.length >= 3) {  // At minimum need country, iso, status
-                    countries.push({
-                        name: values[0],  // country name
-                        iso: values[1],   // ISO code
-                        status: values[2] || 'NOT_STARTED'  // status
-                    });
-                }
-            }
-            
-            return countries;
+            const rows = parseCSVText(completionChecklistCSV.trim());
+            const h = rows[0] || [];
+            const ic = h.indexOf('country'), ii = h.indexOf('iso'), is = h.indexOf('status');
+            if (ic < 0 || ii < 0) return [];
+            return rows.slice(1).filter(r => r[ii]).map(r => ({
+                name: r[ic] || r[ii],
+                iso: r[ii],
+                status: (is >= 0 && r[is]) || 'NOT_STARTED'
+            }));
         }
         
         // Load timeline plots dynamically
@@ -3348,38 +3210,6 @@ Uganda,UGA,COMPLETED,2026-11-16 15:55:07,424,933,1970-2026,LOW,366,1220,20.7
 South Africa,ZAF,COMPLETED,2026-11-17 13:32:42,605,2525,1970-2026,LOW,432,1440,24.5
 Zambia,ZMB,COMPLETED,2026-11-17 13:52:02,547,2084,1970-2026,LOW,420,1400,21.3
 Zimbabwe,ZWE,COMPLETED,2026-11-17 15:29:16,458,3194,1970-2026,LOW,582,1940,13.8`;
-        
-        // Parse completion checklist CSV to build countryData array
-        function parseChecklistToCountryData() {
-            const lines = completionChecklistCSV.trim().split('\n');
-            const headers = lines[0].split(',');
-            const data = [];
-            
-            for (let i = 1; i < lines.length; i++) {
-                const values = parseCSVRow(lines[i]);
-                if (values.length >= headers.length) {
-                    data.push({
-                        "country": values[0],
-                        "iso": values[1],
-                        "status": values[2] || 'NOT_STARTED',
-                        "datetime": values[3] || '',
-                        "sources": parseInt(values[4]) || 0,
-                        "observations": parseInt(values[5]) || 0,
-                        "date_range": values[6] || '',
-                        "priority": values[7] || '',
-                        "execution_time": parseInt(values[8]) || 0,
-                        "queries": parseInt(values[9]) || 0,
-                        "yield_pct": parseFloat(values[10]) || 0,
-                        "notes": ""
-                    });
-                }
-            }
-            
-            return data;
-        }
-        
-        // Initialize countryData by parsing the completion checklist
-        const countryData = parseChecklistToCountryData();
         
         // Embedded metadata from CSV files
         const embeddedMetadata = {
@@ -19275,59 +19105,6 @@ Zimbabwe,ZWE,COMPLETED,2026-11-17 15:29:16,458,3194,1970-2026,LOW,582,1940,13.8`
         
         // Observations load on demand from data/{ISO}/cholera_data_ai.csv (not embedded: ~94 MB)
         const embeddedCholeraData = {};
-        
-
-                // Function to parse CSV row handling quoted values
-        function parseCSVRow(row) {
-            const result = [];
-            let current = '';
-            let inQuotes = false;
-            let i = 0;
-            
-            while (i < row.length) {
-                const char = row[i];
-                
-                // Check for quote at start of field
-                if (char === '"' && current.length === 0) {
-                    inQuotes = true;
-                    i++;
-                    continue;
-                }
-                
-                // Check for closing quote
-                if (char === '"' && inQuotes) {
-                    // Check if it's an escaped quote (doubled)
-                    if (i + 1 < row.length && row[i + 1] === '"') {
-                        current += '"';
-                        i += 2;
-                        continue;
-                    } else {
-                        inQuotes = false;
-                        i++;
-                        continue;
-                    }
-                }
-                
-                // Check for field separator
-                if (char === ',' && !inQuotes) {
-                    result.push(current);
-                    current = '';
-                    i++;
-                    continue;
-                }
-                
-                // Add character to current field
-                current += char;
-                i++;
-            }
-            
-            // Add the last field
-            if (current.length > 0 || row[row.length - 1] === ',') {
-                result.push(current);
-            }
-            
-            return result;
-        }
     </script>
     <script>
     /* Subnational tab: province (ADM1) and district (ADM2) series by month.
