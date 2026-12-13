@@ -26,7 +26,7 @@
 **Output Format**: Enhanced cholera_data_ai.csv with AI discoveries using dual-reference indexing, separate from JHU/WHO baseline files  
 **Deliverables**: search_report.txt, enhanced metadata_ai.csv, enhanced cholera_data_ai.csv, individual search_log_agent_X.txt files
 **Progress Tracking**: dashboard/completion_checklist.csv (automatically updated from file system analysis)
-**Gap Analysis**: `py/analyze_effective_gaps.py` (all layers — use this for targeting); `py/analyze_baseline_gaps_optimized.py` (JHU/WHO only — use only to measure what AI added)
+**Gap Analysis**: `py/analyze_effective_gaps.py` (all layers — use this for targeting); the same script with `--layers JHU WHO --prefix baselineonly` (JHU/WHO only — use only to measure what AI added)
 
 ## PIPELINE TOOLING — USE THESE, DO NOT HAND-EDIT
 
@@ -58,8 +58,8 @@ and reversed dates.
   country parameters from memory.**
 - `./reference/effective_surveillance_gaps_*.csv` — gaps remaining after all
   layers. Target these.
-- `./reference/baseline_surveillance_gaps_*.csv` — JHU/WHO only. These list gaps
-  the AI layer has already filled; targeting them wastes query budget.
+- `./reference/baselineonly_surveillance_gaps_*.csv` — JHU/WHO only. These list
+  gaps the AI layer has already filled; targeting them wastes query budget.
 - `./templates/template_search_protocol.txt` — the canonical search methodology.
 - `./reference/xref/` — cross-country harvest: `source_registry.csv` (multi-country
   documents and which countries cite them), `candidates_screened.csv` (every harvested
@@ -219,7 +219,7 @@ the shared files yourself; for a private recompute, write to your own folder:
   than a real surveillance report. Compare it against
   `latest_positive_observation` before judging how current a country is.
 
-**baseline_surveillance_gaps_*.csv** (JHU/WHO only) — do NOT use these for
+**baselineonly_surveillance_gaps_*.csv** (JHU/WHO only) — do NOT use these for
 targeting; they list gaps the AI layer has already filled. Their sole legitimate
 use is Agent 7 measuring how much the AI layer added.
 ### Gap Validation Requirements

@@ -2,15 +2,16 @@
 """
 Effective surveillance gap analysis across ALL data layers (JHU + WHO + AI).
 
-Why this exists alongside py/analyze_baseline_gaps_optimized.py
----------------------------------------------------------------
-The baseline analyser reads only cholera_data_jhu.csv and cholera_data_who.csv.
-That is the right input for measuring what the AI layer *added*, but it is the
-wrong input for deciding where to search next: it reports gaps the AI layer has
-already filled, so a re-run spends its query budget re-discovering known data.
-This module computes the gaps that actually remain.
+Why all layers
+--------------
+JHU and WHO alone (--layers JHU WHO --prefix baselineonly) are the right input
+for measuring what the AI layer *added*, but the wrong input for deciding where
+to search next: they report gaps the AI layer has already filled, so a re-run
+would spend its query budget re-discovering known data. The default run computes
+the gaps that actually remain.
 
-It also fixes two defects in the baseline analyser's coverage maths:
+It replaced an older baseline analyser (removed) and fixed two defects in its
+coverage maths:
 
   1. Day counting used ``max(existing, days_covered)`` per month, so two
      10-day observations covering different halves of a month recorded 10
