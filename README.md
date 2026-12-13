@@ -64,7 +64,7 @@ MOSAIC set. The AI-collected data are not yet validated by human experts: verify
 This project addresses a critical gap in global cholera surveillance by using the Anthropic Opus 4 LLM to code an advanced agentic AI workflow to systematically mine, validate, 
 and integrate official and unofficial cholera data sources. With existing surveillance reporting through the [WHO AWD Dashboard](https://who-global-cholera-and-awd-dashboard-1-who.hub.arcgis.com/) 
 and historical reports through the [JHU Cholera Taxonomy Repository](https://cholera-taxonomy.middle-distance.com/) supplying an initial tranche of data (particularly for later time periods), 
-our AI data mining focuses on time periods not already represented in these databases. This work directly supports epidemiological modeling in the [MOSAIC framework](https://institutefordiseasemodeling.github.io/MOSAIC-docs/), 
+our AI data mining focuses on time periods not already represented in these databases. This work directly supports epidemiological modeling in the [MOSAIC framework](https://docs.idmod.org/MOSAIC-docs/), 
 which aims to model endemic cholera transmission across the WHO African Region.
 
 ### **Introduction**
