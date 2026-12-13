@@ -3,7 +3,7 @@
 # **AI-Enhanced Cholera Surveillance Data Mining**
 
 [![License](https://img.shields.io/badge/License-CC%20BY%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
-[![Python](https://img.shields.io/badge/python-3.8+-blue.svg)](https://python.org)
+[![Python](https://img.shields.io/badge/python-3.9+-blue.svg)](https://python.org)
 [![Status](https://img.shields.io/badge/status-Active-green.svg)](https://github.com/InstituteforDiseaseModeling/ai-cholera-data-mining)
 [![Last Updated](https://img.shields.io/github/last-commit/InstituteforDiseaseModeling/ai-cholera-data-mining?label=last%20updated&color=green)](https://github.com/InstituteforDiseaseModeling/ai-cholera-data-mining)
 
@@ -80,7 +80,7 @@ Historical cholera surveillance data in the WHO African Region contains substant
 
 **Temporal Coverage**: 1970-present with primary focus on the reporting gaps in each country
 
-**Data Sources**: 486+ pre-authorized domains across 4 reliability tiers
+**Data Sources**: 406 pre-authorized domains across 4 reliability tiers
 
 #### **Objectives**
 
@@ -94,19 +94,20 @@ Historical cholera surveillance data in the WHO African Region contains substant
 
 #### **Multi-Agent AI Architecture**
 
-The methodology employs a systematic 6-agent workflow designed for comprehensive data discovery and validation:
+The methodology employs a systematic 7-agent workflow, deployed in order by an orchestrator agent, designed for comprehensive data discovery and validation:
 
 **Agent 1**: Baseline enhancement and priority source coverage using the "Ultra-Deep Search Protocol" with deep dive modules for WHO DON reports, WHO WER, UNICEF, and MSF \
 **Agent 2**: Geographic expansion around found sources (provincial/district-level data)  
 **Agent 3**: Zero-transmission validation and absence period documentation with mandatory cross references  
 **Agent 4**: Obscure source exploration and archive mining  
-**Agent 5**: Query permutation and expanded search engines  
-**Agent 6**: Quality audit, validation, formatting checks, and final reporting  
+**Agent 5**: Cross-reference integration, source triangulation and conflict resolution  
+**Agent 6**: Gap context investigation: non-reporting periods versus true absence  
+**Agent 7**: Quality audit, validation, formatting checks, and final reporting  
 
 #### **Ultra-Deep Search Protocol**
 
 - **Multi-engine parallel processing**: 15+ search engines/databases per country
-- **Query framework**: 7 mandatory categories, 50+ unique queries minimum
+- **Query framework**: 7 mandatory categories, at least 60 queries (3 batches of 20) per agent
 - **Advanced techniques**: Citation following, institution deep-dives, country-specific multi-language searches
 - **Source validation**: 4-stage quality control with source confidence weighting
 
@@ -137,7 +138,7 @@ The methodology employs a systematic 6-agent workflow designed for comprehensive
 
 **Output Format**: JHU-compatible CSV with enhanced dual-reference indexing  
 **Geographic Coding**: AFR::{ISO}::{PROVINCE}::{DISTRICT} standardization  
-**Metadata Documentation**: 14-column comprehensive source attribution  
+**Metadata Documentation**: 15-column comprehensive source attribution  
 **Quality Weighting**: 4-tier confidence scoring (0.1-1.0)
 
 **Data Inclusion Criteria**:
@@ -173,8 +174,8 @@ The methodology employs a systematic 6-agent workflow designed for comprehensive
 
 **Primary Outputs**: 
 
-- **cholera_data.csv**: Enhanced surveillance data with standardized formatting \
-- **metadata.csv**: Comprehensive source documentation and validation records \
+- **cholera_data_ai.csv**: Enhanced surveillance data with standardized formatting \
+- **metadata_ai.csv**: Comprehensive source documentation and validation records \
 - **search_report.txt**: Summary of discoveries, gaps filled, and quality assessment \
 - **Individual agent logs**: Detailed search and validation documentation \
 
