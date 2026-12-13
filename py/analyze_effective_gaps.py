@@ -29,7 +29,8 @@ Outputs (written to ./reference/):
 
 Usage:
     python py/analyze_effective_gaps.py
-    python py/analyze_effective_gaps.py --layers JHU WHO        # baseline only
+    python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly
+                                                    # baseline only (JHU + WHO)
     python py/analyze_effective_gaps.py --min-gap-days 30
 """
 
@@ -342,6 +343,13 @@ def main():
     ap.add_argument("--no-pilots", action="store_true",
                     help="write the 40 MOSAIC countries only, not {out}/pilot/")
     args = ap.parse_args()
+    # reference/effective_* are the all-layer files every agent targets from; a
+    # partial-layer run under that name would silently replace them.
+    if not args.out_dir and args.prefix == "effective" and \
+            sorted(args.layers) != ["AI", "JHU", "WHO"]:
+        ap.error("--layers without all of JHU WHO AI would overwrite the shared "
+                 "reference/effective_* files: add --prefix (e.g. --prefix "
+                 "baselineonly) or --out-dir")
     out = Path(args.out_dir) if args.out_dir else REF
     out.mkdir(parents=True, exist_ok=True)
 
