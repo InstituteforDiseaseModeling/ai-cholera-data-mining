@@ -83,6 +83,17 @@ INFERRED_ZERO_MAX = 0.6
 # is sufficient, the aggregate row adds noise rather than signal.
 COVERAGE_THRESHOLD = 0.50
 
+# Presence rows (data/{ISO}/cholera_presence_ai.csv: cholera confirmed, count
+# unknown). A national row always vetoes inferred and assumed zeros in its span. A
+# sub-national row does too (cholera in a province is cholera in the country) when
+# it spans at most this many days; longer sub-national rows are period summaries
+# (TGO district incidence maps 2006-2017, "occasional cases in Luanda 1996-2006")
+# that do not place cases in any given week. None = every sub-national row.
+PRESENCE_SUBNATIONAL_MAX_DAYS = 366
+PRESENCE_COLS = ["iso_code", "year", "iso_week", "week_start", "week_end", "sCh",
+                 "disaggregation_method", "source", "presence_rows", "presence_Location",
+                 "presence_TL", "presence_TR", "presence_source_index", "presence_source"]
+
 # Gap-filling: weeks with no source data between existing observations are labelled
 # assumed_zero only for periods this many weeks before the most recent observation.
 # Weeks more recent than this are left as NA (could be delayed reporting).
@@ -462,6 +473,38 @@ def tier1_zero(r):
     return r["source"] != "AI" or r["evidence"] == "documented"
 
 
+def load_presence(iso, data_dir):
+    """
+    Presence rows of this country that veto inferred and assumed zeros: every
+    national row, and sub-national rows spanning at most
+    PRESENCE_SUBNATIONAL_MAX_DAYS. A row with unreadable dates is skipped and
+    reported, never guessed.
+    """
+    f = data_dir / "cholera_presence_ai.csv"
+    if not f.exists():
+        return []
+    national = re.compile(scope.national_re(iso).pattern)
+    out = []
+    with open(f, newline="", encoding="utf-8") as fh:
+        for n, row in enumerate(csv.DictReader(fh), start=2):
+            loc = (row.get("Location") or "").strip()
+            if not scope.location_belongs(loc, iso):
+                continue
+            tl, tr = parse_date(row.get("TL", "")), parse_date(row.get("TR", ""))
+            if not tl or not tr or tr < tl:
+                print(f"  {iso}: presence row at line {n} skipped (dates {row.get('TL')!r}, "
+                      f"{row.get('TR')!r})")
+                continue
+            is_national = bool(national.match(loc))
+            if not is_national and PRESENCE_SUBNATIONAL_MAX_DAYS is not None \
+                    and (tr - tl).days > PRESENCE_SUBNATIONAL_MAX_DAYS:
+                continue
+            out.append({"tl": tl, "tr": tr, "location": loc,
+                        "source_index": (row.get("source_index") or "").strip(),
+                        "source": (row.get("source") or "").strip()})
+    return out
+
+
 def tier1_rank(e):
     """
     Rank of one source's observed value for a week. A positive count beats a
@@ -620,7 +663,7 @@ def _decumulate(rows):
     return out
 
 
-def process_country(iso, template_info, diag=None):
+def process_country(iso, template_info, diag=None, presence=None):
     """
     Build the national weekly time series dict for one country.
     Returns dict: {(iso_year, iso_week): entry_dict}
@@ -654,6 +697,11 @@ def process_country(iso, template_info, diag=None):
     Method labels are unchanged ("observed", "documented_zero", "fourier_*",
     "inferred_zero", "assumed_zero"); MOSAIC-pkg's process_AI_cholera_data()
     filters on them.
+
+    presence (national builds; load_presence): no inferred_zero or assumed_zero
+    week is emitted where a presence row says cholera was there - the week is
+    left absent. Zero weeks from documented or observed rows keep their value
+    and are listed in diag["presence_conflicts"] for review.
     """
     if diag is None:
         diag = {}
@@ -921,6 +969,22 @@ def process_country(iso, template_info, diag=None):
                     "_origin":    (mon, sun),
                 }
             current += timedelta(weeks=1)
+
+    # ── Presence evidence (national builds) ─────────────────────────────────
+    diag["presence_zero_dropped"] = 0
+    diag["presence_conflicts"] = []
+    for key in sorted(merged) if presence else ():
+        e = merged[key]
+        if e["sch"] != 0:
+            continue
+        hits = [p for p in presence if p["tl"] <= e["sunday"] and p["tr"] >= e["monday"]]
+        if not hits:
+            continue
+        if e["method"] in ("inferred_zero", "assumed_zero"):
+            del merged[key]
+            diag["presence_zero_dropped"] += 1
+        else:
+            diag["presence_conflicts"].append((key, e, hits))
 
     return merged
 
@@ -1231,6 +1295,32 @@ def write_weekly_csv(iso, series, out_dir=None):
                 "disaggregation_method": e["method"],
             })
     return out
+
+def write_presence_review(iso, conflicts, out_dir=None):
+    """
+    data/{ISO}/builder_presence_review.csv: zero weeks from documented or
+    observed rows that a presence row contradicts (values unchanged; for
+    review). Removed when there are none, so no stale list survives.
+    """
+    base = (out_dir / iso) if out_dir else (DATA_DIR / iso)
+    path = base / "builder_presence_review.csv"
+    if not conflicts:
+        path.unlink(missing_ok=True)
+        return None
+    base.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=PRESENCE_COLS)
+        w.writeheader()
+        for (yr, wk), e, hits in conflicts:
+            h = min(hits, key=lambda p: (p["tr"] - p["tl"]).days)   # the most specific row
+            w.writerow({"iso_code": iso, "year": yr, "iso_week": wk,
+                        "week_start": e["monday"].isoformat(), "week_end": e["sunday"].isoformat(),
+                        "sCh": e["sch"], "disaggregation_method": e["method"], "source": e["source"],
+                        "presence_rows": len(hits), "presence_Location": h["location"],
+                        "presence_TL": h["tl"].isoformat(), "presence_TR": h["tr"].isoformat(),
+                        "presence_source_index": h["source_index"], "presence_source": h["source"]})
+    return path
+
 
 TYPED_EXTRA_COLS = ["period_total", "period_deaths", "period_start", "period_end"]
 CONFIRMED_COLS = [
@@ -1561,7 +1651,8 @@ def main(argv=None):
             continue
 
         diag = {}
-        series = process_country(iso, template_info, diag)
+        presence = None if _is_typed(iso) else load_presence(iso, d)
+        series = process_country(iso, template_info, diag, presence=presence)
         if diag.get("typed"):
             csv_path = write_typed_outputs(iso, series, diag, out_dir)
             csvs.append(csv_path)
@@ -1592,6 +1683,7 @@ def main(argv=None):
 
         csv_path = write_weekly_csv(iso, series, out_dir)
         csvs.append(csv_path)
+        write_presence_review(iso, diag["presence_conflicts"], out_dir)
 
         if not args.no_plots:
             fig_path = plot_weekly_series(
@@ -1605,7 +1697,9 @@ def main(argv=None):
               f"[template: {tmpl_meth}]  (sub-weekly dropped {diag['subweekly_dropped']}, "
               f"aggregates skipped: residual {diag['residual_skipped']}, "
               f"coverage {diag['coverage_skipped']}; JHU non-primary dropped "
-              f"{diag['jhu_nonprimary_dropped']})")
+              f"{diag['jhu_nonprimary_dropped']}; presence: {diag['presence_zero_dropped']} "
+              f"inferred/assumed zeros left out, {len(diag['presence_conflicts'])} zero weeks "
+              f"to review)")
 
     print(f"\nDone.  {len(csvs)} CSVs and {len(plots)} plots written.")
     print(f"  CSVs:  {out_dir or 'data'}/{{ISO}}/cholera_weekly_{{ISO}}.csv")

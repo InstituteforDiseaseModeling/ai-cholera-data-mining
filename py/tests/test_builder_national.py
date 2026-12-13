@@ -275,3 +275,45 @@ def test_weekly_zero_reports_are_not_overwritten_by_a_coarser_total(b):
     s, diag = build(b)
     assert all(e["sch"] == 0 and e["method"] == "observed" for k, e in s.items() if k[0] == 2023)
     assert diag["residual_skipped"] == 1
+
+
+PRESENCE_COLS = ["Location", "TL", "TR", "evidence", "source_index", "source",
+                 "confidence_weight", "processing_notes", "source_database", "moved_from_row"]
+
+
+def write_presence(data, rows, iso=ISO):
+    d = data / iso
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "cholera_presence_ai.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=PRESENCE_COLS)
+        w.writeheader()
+        for loc, tl, tr in rows:
+            w.writerow({"Location": loc, "TL": tl, "TR": tr,
+                        "evidence": "presence_confirmed_count_unknown", "source_index": 1,
+                        "source": "Test", "confidence_weight": 0.8, "source_database": "AI"})
+
+
+def test_presence_vetoes_inferred_and_assumed_zeros_only(b):
+    write(b.test_data, "ai", [
+        row("2016-01-04", "2016-12-25", sch=0, deaths=0, notes="Evidence type: Inferred_Absence."),
+        row("2017-01-02", "2017-03-26", sch=0, deaths=0, notes="Evidence type: Documented_Absence."),
+        row("2020-01-06", "2020-01-12", sch=5)])
+    write_presence(b.test_data, [
+        (f"AFR::{ISO}", "2016-03-01", "2016-03-20"),                 # national
+        (f"AFR::{ISO}::Luanda", "2016-08-01", "2016-08-10"),         # sub-national, short
+        (f"AFR::{ISO}::Luanda", "2010-01-01", "2016-12-31"),         # sub-national, years long
+        (f"AFR::{ISO}", "2017-02-01", "2017-02-05"),                 # vs documented zeros
+        (f"AFR::{ISO}", "2018-05-01", "2018-05-02")])                # vs assumed zeros
+    pres = b.load_presence(ISO, b.test_data / ISO)
+    assert len(pres) == 4                                             # the long sub-national row is not used
+    s, diag = build(b, presence=pres)
+    assert (2016, 10) not in s and (2016, 11) not in s                # national presence
+    assert (2016, 31) not in s and (2016, 32) not in s                # short sub-national presence
+    assert s[(2016, 20)]["method"] == "inferred_zero"                 # no presence that week
+    assert (2018, 18) not in s and s[(2018, 17)]["method"] == "assumed_zero"
+    assert s[(2017, 5)]["method"] == "documented_zero"                # kept, listed for review
+    assert [k for k, _, _ in diag["presence_conflicts"]] == [(2017, 5)]
+    b.write_presence_review(ISO, diag["presence_conflicts"], b.test_data / "out")
+    assert (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
+    b.write_presence_review(ISO, [], b.test_data / "out")
+    assert not (b.test_data / "out" / ISO / "builder_presence_review.csv").exists()
