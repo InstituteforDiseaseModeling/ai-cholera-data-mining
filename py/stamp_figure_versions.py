@@ -11,9 +11,8 @@ This appends `?v=<hash>` to every figure reference, where <hash> is a digest of
 the contents of the figures the dashboard shows (SHOWN: the coverage barplot
 and heatmaps, the per-country timelines and weekly series). Any changed figure
 changes every URL, so browsers refetch; an unchanged figure set leaves the HTML
-byte-identical, so a no-op rebuild produces no diff. Idempotent. Other PNGs in
-figures/dashboard/ (the diagnostics py/evaluate_fourier_seasonality.py writes)
-are not on the page and do not change its URLs.
+byte-identical, so a no-op rebuild produces no diff. Idempotent. Any other PNG
+in figures/dashboard/ is not on the page and does not change its URLs.
 
 Pilot-country figures (figures/pilot/{ISO}/, shown in the dashboard's separate
 "Pilot countries" section) carry their own stamp, a digest of figures/pilot/

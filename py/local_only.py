@@ -73,9 +73,9 @@ that may be deleted at any time (see "caches" below): "clean" and "public"
 The name rules are also in .gitignore, as globs this script writes between the
 "local-only" marker lines (--gitignore --write), and in the git hooks in
 py/hooks/ (--install-hooks puts them in .git/hooks/). The hooks refuse a commit
-or a push that carries a local-only file; py/publish.py withholds them and will
-not push a commit that carries one; `update_dashboard.sh --publish` refuses;
-py/validate_dashboard.py fails if git tracks one or, while local-only files are
+or a push that carries a local-only file; py/publish.py, which every publish
+goes through (update_dashboard.sh --publish included), withholds them and will
+not push a commit that carries one; py/validate_dashboard.py fails if git tracks one or, while local-only files are
 on disk, if the hooks are missing or out of date. py/tests/test_local_only.py
 checks that all of these agree.
 
