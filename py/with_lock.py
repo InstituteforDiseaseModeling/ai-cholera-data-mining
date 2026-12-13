@@ -12,6 +12,12 @@ WITH_LOCK_NAME (the lock's name) and WITH_LOCK_QUEUED_AT (when the lock was
 requested, in whole epoch seconds). update_dashboard.sh uses them to skip a
 rebuild that a later successful one has already covered.
 
+The lock lasts as long as the command, not as long as this wrapper: the command
+inherits the locked file descriptor, so killing the wrapper (even with SIGKILL)
+does not let a second holder in while the first command is still running.
+SIGINT, SIGTERM and SIGHUP sent to the wrapper are passed on to the command,
+and the wrapper waits for it to exit.
+
 Usage:
     python py/with_lock.py dashboard -- bash update_dashboard.sh
     python py/with_lock.py gaps -- python py/analyze_effective_gaps.py
@@ -19,12 +25,21 @@ Usage:
 import contextlib
 import fcntl
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+FORWARDED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+class LockEnv(dict):
+    """The environment for a child of the lock holder, plus the locked file
+    descriptor (`fd`), which run() hands to the child."""
+    fd = -1
 
 
 @contextlib.contextmanager
@@ -34,8 +49,34 @@ def held(name):
     lock = ROOT / "reference" / f".{name}.lock"
     with open(lock, "w") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
-        env = dict(os.environ, WITH_LOCK_NAME=name, WITH_LOCK_QUEUED_AT=str(queued_at))
+        env = LockEnv(os.environ, WITH_LOCK_NAME=name, WITH_LOCK_QUEUED_AT=str(queued_at))
+        env.fd = fh.fileno()
         yield env
+
+
+def run(cmd, env, cwd=None):
+    """Run `cmd` inside a held() block and return its exit status.
+
+    The child inherits the locked descriptor, so the lock is released only when
+    the child (and whatever it passed the descriptor on to) has exited, even if
+    this process dies first. Forwarded signals reach the child; this process
+    keeps waiting for it. A child killed by signal N returns 128 + N, as a
+    shell reports it."""
+    proc = subprocess.Popen(cmd, cwd=cwd or ROOT, env=dict(env), pass_fds=(env.fd,))
+
+    def forward(signum, _frame):
+        with contextlib.suppress(ProcessLookupError):
+            proc.send_signal(signum)
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        previous = {s: signal.signal(s, forward) for s in FORWARDED}
+    try:
+        rc = proc.wait()
+    finally:
+        for s, handler in previous.items():
+            signal.signal(s, handler)
+    return rc if rc >= 0 else 128 - rc
 
 
 def main(argv):
@@ -49,7 +90,7 @@ def main(argv):
         return 2
 
     with held(name) as env:
-        return subprocess.run(cmd, cwd=ROOT, env=env).returncode
+        return run(cmd, env)
 
 
 if __name__ == "__main__":

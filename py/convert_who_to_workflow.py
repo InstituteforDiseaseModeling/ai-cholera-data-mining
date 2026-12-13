@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Convert WHO Dashboard Data to AI Cholera Data Mining Workflow Format
+Convert WHO dashboard data to the AI cholera data mining workflow format.
 
-This script converts WHO cholera surveillance data from ees-cholera-mapping
-into the standardized metadata.csv and cholera_data.csv format used by
-the AI cholera data mining workflow.
+Reads WHO's weekly cholera extract from ees-cholera-mapping
+(cholera_country_weekly.csv) and writes, for each selected country,
+data/{ISO}/cholera_data_who.csv and data/{ISO}/metadata_who.csv.
 
 WHO EPI-WEEKS ARE NOT ISO WEEKS - dates come from WHO, not from arithmetic
 --------------------------------------------------------------------------
@@ -13,49 +13,94 @@ WHO's epi-week numbering is its own, and for 2026 it is offset by one, so every
 2026 row landed a week early: data/NGA/cholera_data_who.csv showed 855 cases at
 ISO week 18 where the true value for that week is 56.
 
-Week start dates are now read from reference/who_epiweek_calendar.json, cached
-from the date_wk field of WHO's own cholera_adm0_week FeatureServer by
+Week start dates are read from reference/who_epiweek_calendar.json, cached from
+the date_wk field of WHO's own cholera_adm0_week FeatureServer by
 py/fetch_who_epiweek_calendar.py. Measured offset (ISO week - WHO epiwk) over
 5,118 service records: 2023 = 0, 2024 = 0, 2025 = 0, 2026 = +1.
 
-If the calendar file is missing, or lacks the week being converted, the old
-arithmetic is used and a warning is logged - correct for 2023-2025, a week early
-for 2026. Refresh the calendar when new weeks appear upstream.
+A missing calendar week stops the run. If any week to be converted is absent
+from the calendar (or the calendar cannot be read), the converter lists the
+missing weeks, writes nothing and exits 1. Refresh the calendar with
+`python3 py/fetch_who_epiweek_calendar.py` and run again. --allow-iso-fallback
+converts anyway and dates those weeks by ISO-week arithmetic, which is right
+for 2023-2025 and a week early for 2026; every such row says so in its
+processing_notes.
 
-The 336 already-generated rows carrying the old dates were repaired once by
-py/fix_who_week_shift.py.
+The 336 rows generated with the old arithmetic were repaired once by
+py/fix_who_week_shift.py. That one-off script has since been removed; it
+remains in git history (added in commit e9099917).
 
-STILL TRUE: this script APPENDS. Delete data/{ISO}/cholera_data_who.csv before
-re-running, or rows multiply.
+Writing
+-------
+Nothing is ever appended. (Earlier versions concatenated onto an existing
+cholera_data_who.csv, so a second run duplicated every row.)
+
+  default    countries whose cholera_data_who.csv or metadata_who.csv already
+             exists are skipped; only countries with neither file are written.
+  --refresh  rebuild both files for the selected countries from the extract.
+             Each file is written to a temporary file beside it and moved into
+             place with os.replace, so a reader sees the old file or the
+             complete new one, never a mix. --force is a deprecated alias.
+
+Every check runs before the first write: extract readable, weeks and counts
+well formed, no duplicate country-weeks, every week in the calendar, every
+target writable. If one fails, nothing is written.
+
+The baselines are normally locked read-only by py/protect_baselines.py. A run
+that would overwrite a locked file stops before writing anything and asks you
+to run `python3 py/protect_baselines.py unlock` first. Run
+`python3 py/protect_baselines.py lock` afterwards: that makes the files
+read-only again and records their new checksums.
 
 Usage:
-    python py/convert_who_to_workflow.py
+    python3 py/convert_who_to_workflow.py                       # new countries only
+    python3 py/convert_who_to_workflow.py --only NGA,KEN --refresh
+    python3 py/convert_who_to_workflow.py --only NPL            # pilots only when named
+
+Exit status: 0 success (including nothing to do); 1 conversion refused or a
+write failed; 2 usage error (unknown flag, unknown country code).
 """
 
-import pandas as pd
-import os
+import argparse
+import csv
+import io
 import json
-from datetime import datetime, timedelta
 import logging
+import os
+import stat
 import sys
+import tempfile
+from collections import defaultdict
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scope  # noqa: E402
 
-# Setup logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-# Configuration - Use relative paths or environment variables
-import os
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DATA_DIR = ROOT / "data"
+DEFAULT_CALENDAR = ROOT / "reference" / "who_epiweek_calendar.json"
+# WHO_DATA_PATH overrides the default location of the extract; --who-data
+# overrides both.
+DEFAULT_WHO_DATA = Path(os.environ.get(
+    "WHO_DATA_PATH",
+    ROOT.parent / "ees-cholera-mapping" / "data" / "cholera" / "who" / "awd"
+    / "cholera_country_weekly.csv"))
 
-# Allow environment variable override, otherwise use relative path
-WHO_DATA_PATH = os.environ.get('WHO_DATA_PATH',
-    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                 'ees-cholera-mapping', 'data', 'cholera', 'who', 'awd', 'cholera_country_weekly.csv'))
-DATA_PATH = "./data"
-COUNTRY_MAPPING_PATH = "./reference/country_mapping.json"
+DATA_FILE = "cholera_data_who.csv"
+META_FILE = "metadata_who.csv"
+DATA_COLUMNS = ['Index', 'Location', 'TL', 'TR', 'deaths', 'sCh', 'cCh', 'CFR',
+                'reporting_date', 'source_index', 'source', 'confidence_weight',
+                'processing_notes', 'source_database']
+META_COLUMNS = ['Index', 'Source', 'URL', 'Description', 'TL', 'TR',
+                'Reliability_Level', 'source_database']
+EXTRACT_COLUMNS = ('country', 'year', 'week', 'cases_by_week', 'deaths_by_week')
+UNLOCK_HINT = ("Run `python3 py/protect_baselines.py unlock` first, then "
+               "`python3 py/protect_baselines.py lock` after the conversion to "
+               "make the baselines read-only again and record their new checksums.")
 
 # WHO country names to ISO code mapping (MOSAIC framework countries only).
 # Keys must match the exact uppercase country names in cholera_country_weekly.csv
@@ -76,7 +121,7 @@ WHO_TO_ISO_MAPPING = {
     "CAMEROON": "CMR",
     "CENTRAL AFRICAN REPUBLIC": "CAF",
     "CHAD": "TCD",
-    "C\u00d4TE D\u2019IVOIRE": "CIV",
+    "CÔTE D’IVOIRE": "CIV",
     "ESWATINI": "SWZ",
     "GHANA": "GHA",
     "KENYA": "KEN",
@@ -99,371 +144,392 @@ WHO_TO_ISO_MAPPING = {
     "ZIMBABWE": "ZWE"
 }
 
-def load_country_mapping():
-    """Load the country mapping configuration."""
-    try:
-        with open(COUNTRY_MAPPING_PATH, 'r') as f:
-            mapping = json.load(f)
-        return mapping['countries']
-    except Exception as e:
-        logger.error(f"Failed to load country mapping: {str(e)}")
-        return {}
 
-def _load_who_calendar():
-    """WHO epi-week -> week-start date, cached from WHO's own date_wk field.
+class Refused(Exception):
+    """A pre-write check failed; nothing has been written."""
 
-    Built by py/fetch_who_epiweek_calendar.py. Without it we fall back to
-    treating a WHO week number as an ISO week number, which is wrong whenever
-    the two schemes diverge - in 2026 by a full week.
+
+def load_calendar(path):
+    """WHO epi-week -> week-start date ('YYYY-WW' -> 'YYYY-MM-DD').
+
+    Returns None when the file is missing or unreadable. Raises Refused when a
+    date in it is malformed, since a bad entry would mis-date every row of
+    that week.
     """
-    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                     'reference', 'who_epiweek_calendar.json')
     try:
-        with open(p) as fh:
-            return json.load(fh).get('weeks', {})
-    except (OSError, ValueError):
-        logger.warning("⚠️  reference/who_epiweek_calendar.json not readable; "
-                       "falling back to ISO week numbering, which mis-dates any "
-                       "year where WHO's epi-weeks differ from ISO weeks "
-                       "(2026 is one). Run py/fetch_who_epiweek_calendar.py.")
-        return {}
+        with open(path, encoding="utf-8") as fh:
+            weeks = json.load(fh).get("weeks", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    bad = []
+    for key, start in weeks.items():
+        try:
+            datetime.strptime(start, "%Y-%m-%d")
+        except (TypeError, ValueError):
+            bad.append(f"{key}: {start!r}")
+    if bad:
+        raise Refused(f"{path} has malformed week-start dates: {bad[:10]}")
+    return weeks
 
 
-WHO_CALENDAR = _load_who_calendar()
-_FALLBACK_WEEKS = set()
+def week_key(year, week):
+    return f"{int(year)}-{int(week):02d}"
 
 
-def week_to_date_range(year, week):
-    """Convert a WHO year and epi-week number to a date range (TL, TR).
+def iso_week_start(year, week):
+    """Monday of ISO week `week` of `year` - the old arithmetic.
 
-    Prefers WHO's own published week-start date. WHO epi-weeks are NOT ISO
-    weeks: for 2026, WHO week N begins on the Monday of ISO week N+1, so
-    deriving the date arithmetically placed every 2026 row a week early.
+    Correct whenever WHO's epi-week matches the ISO week (2023-2025); a week
+    early for 2026. Used only with --allow-iso-fallback.
     """
-    key = f"{int(year)}-{int(week):02d}"
-    start = WHO_CALENDAR.get(key)
+    jan1 = datetime(year, 1, 1)
+    first_monday = jan1 - timedelta(days=jan1.weekday())
+    if jan1.weekday() > 3:  # Jan 1 on Fri/Sat/Sun: ISO week 1 starts after it
+        first_monday += timedelta(days=7)
+    return first_monday + timedelta(weeks=week - 1)
+
+
+def week_to_date_range(year, week, calendar, allow_fallback=False):
+    """(TL, TR, used_fallback) for a WHO year and epi-week.
+
+    Prefers WHO's own published week-start date. Without a calendar entry it
+    raises KeyError unless allow_fallback is set.
+    """
+    start = (calendar or {}).get(week_key(year, week))
     if start:
         tl = datetime.strptime(start, "%Y-%m-%d")
-        return tl.strftime("%Y-%m-%d"), (tl + timedelta(days=6)).strftime("%Y-%m-%d")
+        fallback = False
+    elif allow_fallback:
+        tl = iso_week_start(year, week)
+        fallback = True
+    else:
+        raise KeyError(week_key(year, week))
+    return (tl.strftime("%Y-%m-%d"), (tl + timedelta(days=6)).strftime("%Y-%m-%d"),
+            fallback)
 
-    if key not in _FALLBACK_WEEKS:
-        _FALLBACK_WEEKS.add(key)
-        logger.warning(f"⚠️  no WHO calendar entry for {key}; deriving the date "
-                       f"from the week number, which may be off by a week")
-
-    try:
-        # Get the first day of the year
-        jan1 = datetime(year, 1, 1)
-        
-        # Find the first Monday of the year (ISO week 1)
-        days_since_monday = jan1.weekday()
-        first_monday = jan1 - timedelta(days=days_since_monday)
-        if jan1.weekday() > 3:  # If Jan 1 is Fri, Sat, or Sun, first Monday is in week 1
-            first_monday += timedelta(days=7)
-        
-        # Calculate the start date of the given week
-        week_start = first_monday + timedelta(weeks=week-1)
-        week_end = week_start + timedelta(days=6)
-        
-        return week_start.strftime('%Y-%m-%d'), week_end.strftime('%Y-%m-%d')
-    except Exception as e:
-        logger.warning(f"Failed to convert week {week} of {year} to date range: {str(e)}")
-        # Fallback to simple month approximation
-        month = min(12, max(1, (week-1) // 4 + 1))
-        start_date = f"{year}-{month:02d}-01"
-        if month == 12:
-            end_date = f"{year}-12-31"
-        else:
-            end_date = f"{year}-{month:02d}-28"
-        return start_date, end_date
 
 def calculate_cfr(cases, deaths):
-    """Calculate Case Fatality Rate as percentage."""
-    if pd.isna(cases) or pd.isna(deaths) or cases == 0:
+    """Case fatality rate as a percentage; None when uncomputable."""
+    if cases is None or deaths is None or cases == 0:
         return None
     return round((deaths / cases) * 100, 2)
 
-def convert_who_data_to_workflow(who_data, country_iso, country_name):
-    """Convert WHO data for a specific country to workflow format."""
-    
-    country_data = who_data[who_data['country'] == country_name].copy()
-    if country_data.empty:
-        logger.warning(f"No WHO data found for {country_name}")
-        return [], []
-    
-    logger.info(f"Converting {len(country_data)} WHO observations for {country_name} ({country_iso})")
-    
-    # Sort by year and week
-    country_data = country_data.sort_values(['year', 'week'])
-    
-    metadata_entries = []
-    cholera_data_entries = []
-    
-    # Group data by year for metadata entries
-    years = country_data['year'].unique()
-    for year in sorted(years):
-        year_data = country_data[country_data['year'] == year]
-        
-        # Get date range for this year's data
-        min_week = year_data['week'].min()
-        max_week = year_data['week'].max()
-        
-        start_date, _ = week_to_date_range(year, min_week)
-        _, end_date = week_to_date_range(year, max_week)
-        
-        # Create metadata entry for this year
-        metadata_entry = {
-            'Source': f'WHO Cholera Surveillance Dashboard ({year})',
-            'URL': 'https://extranet.who.int/publicemergency/',
-            'Description': f'WHO cholera surveillance data for {country_name} in {year}. Weekly reporting from WHO emergency surveillance dashboard. {len(year_data)} weekly observations.',
-            'TL': start_date,
-            'TR': end_date,
-            'Reliability_Level': 1,
-            'source_database': 'WHO'
-        }
-        metadata_entries.append(metadata_entry)
-        
-        # Create cholera data entries for each week
-        for _, row in year_data.iterrows():
-            year = int(row['year'])
-            week = int(row['week'])
-            cases = row['cases_by_week']
-            deaths = row['deaths_by_week']
-            
-            # Skip rows with no data
-            if pd.isna(cases) and pd.isna(deaths):
+
+def _number(text):
+    """Extract cell -> float, or None when blank. Raises ValueError otherwise."""
+    text = (text or "").strip()
+    if text == "" or text.lower() == "nan":
+        return None
+    return float(text)
+
+
+def _note_value(value):
+    # The note has always quoted the extract's float rendering ("72.0") and
+    # pandas' "nan" for a blank cell. Kept byte-for-byte so a refresh of an
+    # unchanged week does not rewrite its note.
+    return "nan" if value is None else repr(value)
+
+
+def read_extract(path):
+    """Rows of the WHO extract, grouped by uppercase WHO country name.
+
+    Returns {country: [(year, week, cases, deaths), ...]} plus a list of
+    problems (malformed cells). Counts are floats or None.
+    """
+    by_country, problems = defaultdict(list), []
+    with open(path, newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        missing = [c for c in EXTRACT_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise Refused(f"{path} lacks columns {missing}")
+        for line_no, row in enumerate(reader, start=2):
+            country = (row["country"] or "").strip()
+            try:
+                year, week = int(float(row["year"])), int(float(row["week"]))
+                cases, deaths = _number(row["cases_by_week"]), _number(row["deaths_by_week"])
+            except (TypeError, ValueError):
+                problems.append((country, f"line {line_no}: unreadable year/week/count "
+                                          f"{[row.get(c) for c in EXTRACT_COLUMNS[1:]]}"))
                 continue
-                
-            # Convert week to date range
-            tl, tr = week_to_date_range(year, week)
-            
-            # Calculate CFR
+            by_country[country].append((year, week, cases, deaths, line_no))
+    return by_country, problems
+
+
+def check_country_rows(rows):
+    """Problems in one country's extract rows that would corrupt the output."""
+    problems, seen = [], {}
+    for year, week, cases, deaths, line_no in rows:
+        if not 1 <= week <= 53:
+            problems.append(f"line {line_no}: week {week} of {year} is not 1-53")
+        for name, v in (("cases", cases), ("deaths", deaths)):
+            if v is not None and (v < 0 or v != int(v)):
+                problems.append(f"line {line_no}: {name} {v} is not a non-negative integer")
+        if (year, week) in seen:
+            problems.append(f"line {line_no}: week {week} of {year} repeats line {seen[(year, week)]}")
+        seen.setdefault((year, week), line_no)
+    return problems
+
+
+def convert_country(iso, who_country, rows, calendar, allow_fallback):
+    """Build (metadata rows, data rows) for one country, Index columns included."""
+    rows = sorted(rows, key=lambda r: (r[0], r[1]))
+    years = sorted({r[0] for r in rows})
+    location = f"{scope.location_prefix(iso)}::{iso}"
+    meta, data = [], []
+    for meta_index, year in enumerate(years, start=1):
+        year_rows = [r for r in rows if r[0] == year]
+        start, _, _ = week_to_date_range(year, year_rows[0][1], calendar, allow_fallback)
+        _, end, _ = week_to_date_range(year, year_rows[-1][1], calendar, allow_fallback)
+        source = f'WHO Cholera Surveillance Dashboard ({year})'
+        meta.append({
+            'Index': meta_index,
+            'Source': source,
+            'URL': 'https://extranet.who.int/publicemergency/',
+            'Description': (f'WHO cholera surveillance data for {who_country} in {year}. '
+                            f'Weekly reporting from WHO emergency surveillance dashboard. '
+                            f'{len(year_rows)} weekly observations.'),
+            'TL': start,
+            'TR': end,
+            'Reliability_Level': 1,
+            'source_database': 'WHO',
+        })
+        for _, week, cases, deaths, _ in year_rows:
+            if cases is None and deaths is None:
+                continue
+            tl, tr, fallback = week_to_date_range(year, week, calendar, allow_fallback)
             cfr = calculate_cfr(cases, deaths)
-            
-            # Clean numeric values.
-            #
             # A reported zero is DATA, not a missing value. Writing None for
             # `cases == 0` made a WHO week that explicitly reported no cholera
             # indistinguishable from a week WHO never covered, which silently
             # deleted 622 documented-zero weeks from the coverage analysis and
             # manufactured phantom surveillance gaps in 2025-2026 - the highest
-            # search-priority period. Only a genuine NaN is missing.
-            sch = None if pd.isna(cases) else int(cases)
-            deaths_clean = None if pd.isna(deaths) else int(deaths)
-            
-            cholera_data_entry = {
-                'Location': f'{scope.location_prefix(country_iso)}::{country_iso}',
+            # search-priority period. Only a genuine blank is missing.
+            notes = (f'WHO dashboard data: {_note_value(cases)} cases, {_note_value(deaths)} '
+                     f'deaths reported for week {week} of {year}. Converted from weekly '
+                     f'surveillance data.')
+            if fallback:
+                notes += (f' Week start date derived by ISO-week arithmetic: no WHO '
+                          f'calendar entry for {week_key(year, week)}, so the date may '
+                          f'be a week early.')
+            data.append({
+                'Index': len(data) + 1,
+                'Location': location,
                 'TL': tl,
                 'TR': tr,
-                'deaths': deaths_clean,
-                'sCh': sch,
-                'cCh': None,  # WHO dashboard doesn't distinguish confirmed vs suspected
-                'CFR': cfr,
-                'reporting_date': tr,  # Use end of week as reporting date
-                'source': f'WHO Cholera Surveillance Dashboard ({year})',
-                'confidence_weight': 0.9,  # High confidence for WHO official data
-                'processing_notes': f'WHO dashboard data: {cases} cases, {deaths} deaths reported for week {week} of {year}. Converted from weekly surveillance data.',
-                'source_database': 'WHO'
-            }
-            cholera_data_entries.append(cholera_data_entry)
-    
-    return metadata_entries, cholera_data_entries
+                'deaths': '' if deaths is None else int(deaths),
+                'sCh': '' if cases is None else int(cases),
+                'cCh': '',  # the WHO dashboard does not separate confirmed cases
+                'CFR': '' if cfr is None else cfr,
+                'reporting_date': tr,  # end of the week
+                'source_index': meta_index,
+                'source': source,
+                'confidence_weight': 0.9,  # WHO official data
+                'processing_notes': notes,
+                'source_database': 'WHO',
+            })
+    return meta, data
 
-def update_existing_data(country_iso, new_metadata, new_cholera_data):
-    """Update existing country data files with WHO data."""
-    
-    country_path = os.path.join(DATA_PATH, country_iso)
-    metadata_file = os.path.join(country_path, "metadata_who.csv")
-    cholera_data_file = os.path.join(country_path, "cholera_data_who.csv")
-    
-    # Load existing data or create empty DataFrames
+
+def render_csv(columns, rows):
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=columns, lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+    return buf.getvalue()
+
+
+def write_country(country_dir, meta_text, data_text):
+    """Write both files via temporary files and os.replace.
+
+    Both temporary files are complete before either target is replaced, so a
+    failure while writing leaves both targets untouched.
+    """
+    country_dir.mkdir(parents=True, exist_ok=True)
+    umask = os.umask(0)
+    os.umask(umask)
+    temps = []
     try:
-        existing_metadata = pd.read_csv(metadata_file)
-    except:
-        existing_metadata = pd.DataFrame()
-    
+        for name, text in ((META_FILE, meta_text), (DATA_FILE, data_text)):
+            target = country_dir / name
+            # mkstemp creates 0600; give the new file the permissions the old
+            # one had (or the usual umask default) so readers keep access.
+            mode = (stat.S_IMODE(target.stat().st_mode) if target.exists()
+                    else 0o666 & ~umask)
+            fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=country_dir)
+            temps.append((tmp, target))
+            os.fchmod(fd, mode)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+        for tmp, target in temps:
+            os.replace(tmp, target)
+    finally:
+        for tmp, _ in temps:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+def not_writable(country_dir):
+    """Paths that block writing this country's files (read-only target or dir)."""
+    blocked = [country_dir / n for n in (DATA_FILE, META_FILE)
+               if (country_dir / n).exists() and not os.access(country_dir / n, os.W_OK)]
+    probe = country_dir if country_dir.exists() else country_dir.parent
+    if probe.exists() and not os.access(probe, os.W_OK):
+        blocked.append(probe)
+    return blocked
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(
+        prog="convert_who_to_workflow.py",
+        description="Convert WHO's weekly cholera extract into data/{ISO}/cholera_data_who.csv "
+                    "and data/{ISO}/metadata_who.csv. Never appends; writes nothing unless "
+                    "every check passes.",
+        epilog="Without --refresh, countries that already have either file are skipped. "
+               "Exit status: 0 success, 1 refused or failed, 2 usage error.")
+    ap.add_argument("--only", action="append", metavar="ISO[,ISO...]",
+                    help="convert only these countries (comma-separated; repeatable). "
+                         "Pilot countries are converted only when named here. "
+                         "Default: every MOSAIC country in the WHO feed.")
+    ap.add_argument("--refresh", action="store_true",
+                    help="rebuild cholera_data_who.csv and metadata_who.csv for the selected "
+                         "countries from the extract, replacing existing files atomically")
+    ap.add_argument("--force", action="store_true",
+                    help="deprecated alias of --refresh")
+    ap.add_argument("--allow-iso-fallback", action="store_true",
+                    help="convert weeks missing from the WHO epi-week calendar by ISO-week "
+                         "arithmetic (a week early in 2026) instead of refusing")
+    ap.add_argument("--who-data", type=Path, default=DEFAULT_WHO_DATA, metavar="CSV",
+                    help="WHO extract (default: $WHO_DATA_PATH or "
+                         "../ees-cholera-mapping/data/cholera/who/awd/cholera_country_weekly.csv)")
+    ap.add_argument("--calendar", type=Path, default=DEFAULT_CALENDAR, metavar="JSON",
+                    help="WHO epi-week calendar (default: reference/who_epiweek_calendar.json)")
+    ap.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR, metavar="DIR",
+                    help="output root holding {ISO}/ directories (default: data/)")
+    args = ap.parse_args(argv)
+    if args.force:
+        logger.warning("--force is deprecated: it now means --refresh (rebuild, never append)")
+        args.refresh = True
+    codes = [c for chunk in (args.only or []) for c in chunk.split(",") if c.strip()]
+    if args.only and not codes:
+        ap.error("--only needs at least one ISO code")
     try:
-        existing_cholera_data = pd.read_csv(cholera_data_file)
-    except:
-        existing_cholera_data = pd.DataFrame()
-    
-    # Convert new data to DataFrames
-    new_metadata_df = pd.DataFrame(new_metadata)
-    new_cholera_data_df = pd.DataFrame(new_cholera_data)
-    
-    # Determine starting indices
-    start_metadata_index = len(existing_metadata) + 1 if not existing_metadata.empty else 1
-    start_cholera_index = len(existing_cholera_data) + 1 if not existing_cholera_data.empty else 1
-    
-    # Add Index column to new metadata
-    if not new_metadata_df.empty:
-        new_metadata_df['Index'] = range(start_metadata_index, start_metadata_index + len(new_metadata_df))
-        
-        # Reorder columns to put Index first
-        columns = ['Index'] + [col for col in new_metadata_df.columns if col != 'Index']
-        new_metadata_df = new_metadata_df[columns]
-    
-    # Add Index and source_index to new cholera data
-    if not new_cholera_data_df.empty:
-        new_cholera_data_df['Index'] = range(start_cholera_index, start_cholera_index + len(new_cholera_data_df))
-        
-        # Map source names to metadata indices
-        source_to_index = {}
-        metadata_index = start_metadata_index
-        
-        for source in new_metadata_df['Source'].unique():
-            source_to_index[source] = metadata_index
-            metadata_index += 1
-        
-        new_cholera_data_df['source_index'] = new_cholera_data_df['source'].map(source_to_index)
-        
-        # Reorder columns
-        columns = ['Index', 'Location', 'TL', 'TR', 'deaths', 'sCh', 'cCh', 'CFR', 'reporting_date', 'source_index', 'source', 'confidence_weight', 'processing_notes', 'source_database']
-        new_cholera_data_df = new_cholera_data_df[columns]
-    
-    # Combine with existing data
-    if not existing_metadata.empty and not new_metadata_df.empty:
-        combined_metadata = pd.concat([existing_metadata, new_metadata_df], ignore_index=True)
-    elif not new_metadata_df.empty:
-        combined_metadata = new_metadata_df
-    else:
-        combined_metadata = existing_metadata
-    
-    if not existing_cholera_data.empty and not new_cholera_data_df.empty:
-        combined_cholera_data = pd.concat([existing_cholera_data, new_cholera_data_df], ignore_index=True)
-    elif not new_cholera_data_df.empty:
-        combined_cholera_data = new_cholera_data_df
-    else:
-        combined_cholera_data = existing_cholera_data
-    
-    # Save updated files
-    if not combined_metadata.empty:
-        combined_metadata.to_csv(metadata_file, index=False)
-        logger.info(f"  ✅ Updated {metadata_file} (+{len(new_metadata_df)} sources)")
-    
-    if not combined_cholera_data.empty:
-        combined_cholera_data.to_csv(cholera_data_file, index=False)
-        logger.info(f"  ✅ Updated {cholera_data_file} (+{len(new_cholera_data_df)} observations)")
-    
-    return len(new_metadata_df), len(new_cholera_data_df)
+        args.isos = scope.resolve_isos(codes) if codes else None
+    except ValueError as e:
+        ap.error(str(e))
+    return args
 
-def main():
-    """Convert WHO dashboard data to workflow format."""
-    
-    logger.info("================================================================================")
-    logger.info("CONVERTING WHO DASHBOARD DATA TO AI CHOLERA WORKFLOW FORMAT")
-    logger.info("================================================================================")
-    logger.info("Integrating WHO cholera surveillance data from ees-cholera-mapping...")
-    logger.info("")
-    
-    # Load WHO data
-    if not os.path.exists(WHO_DATA_PATH):
-        logger.error(f"❌ WHO data file not found: {WHO_DATA_PATH}")
-        return
-    
-    logger.info(f"Loading WHO data from: {WHO_DATA_PATH}")
-    who_data = pd.read_csv(WHO_DATA_PATH)
-    logger.info(f"📊 Loaded {len(who_data)} WHO observations")
-    
-    # Load country mapping
-    country_mapping = load_country_mapping()
-    if not country_mapping:
-        logger.error("❌ Failed to load country mapping")
-        return
-    
-    # Filter for MOSAIC framework countries
-    mosaic_countries = {iso: info for iso, info in country_mapping.items() 
-                       if info.get('mosaic_framework', False)}
-    
-    logger.info(f"🎯 Processing {len(WHO_TO_ISO_MAPPING)} MOSAIC countries present in WHO source data")
-    logger.info("")
-    
-    # Track conversion statistics
-    total_metadata_added = 0
-    total_observations_added = 0
-    countries_updated = 0
-    
-    # This converter CONCATENATES onto any existing cholera_data_who.csv, so a
-    # second unfiltered run duplicates every row. --only restricts the run, and
-    # countries that already have a file are skipped unless --force is given.
-    import sys as _sys
-    only = set()
-    force = "--force" in _sys.argv
-    for i, a in enumerate(_sys.argv):
-        if a == "--only" and i + 1 < len(_sys.argv):
-            only = {x.strip().upper() for x in _sys.argv[i + 1].split(",")}
 
-    # Pilot countries (reference/pipeline_countries.json) are converted only
-    # when named with --only; their WHO name comes from the overlay's who_name.
-    who_map = dict(WHO_TO_ISO_MAPPING)
-    for iso in scope.pilot_isos():
-        if iso in only and scope.settings(iso).get("who_name"):
+def main(argv=None):
+    args = parse_args(argv)
+
+    # Which countries: every MOSAIC country in the WHO feed by default; with
+    # --only, the named ones. Pilots (reference/pipeline_countries.json) only
+    # when named; their WHO name comes from the overlay's who_name.
+    who_map = {who: iso for who, iso in WHO_TO_ISO_MAPPING.items()
+               if iso in set(scope.mosaic_isos())}
+    for iso in args.isos or []:
+        if scope.is_pilot(iso) and scope.settings(iso).get("who_name"):
             who_map[scope.settings(iso)["who_name"]] = iso
-            mosaic_countries[iso] = {"name": scope.country_name(iso)}
-    unknown = sorted(only - set(who_map.values()))
-    if unknown:
-        logger.warning(f"--only codes with no WHO name mapping (skipped): {unknown}")
+    if args.isos is not None:
+        no_feed = sorted(set(args.isos) - set(who_map.values()))
+        if no_feed:
+            logger.warning(f"No WHO feed name for {no_feed}; skipped")
+        who_map = {who: iso for who, iso in who_map.items() if iso in args.isos}
 
-    # Process each WHO country
-    for who_country, iso_code in who_map.items():
-        if only and iso_code not in only:
+    if not args.who_data.exists():
+        logger.error(f"WHO extract not found: {args.who_data} (set --who-data or WHO_DATA_PATH)")
+        return 1
+
+    # Decide what will be written before checking anything else.
+    todo = []
+    for who_country, iso in sorted(who_map.items(), key=lambda kv: kv[1]):
+        country_dir = args.data_dir / iso
+        existing = [n for n in (DATA_FILE, META_FILE) if (country_dir / n).exists()]
+        if existing and not args.refresh:
+            logger.info(f"{iso}: {', '.join(existing)} already exists; skipped "
+                        f"(use --refresh to rebuild from the extract)")
             continue
-        _existing = os.path.join(DATA_PATH, iso_code, "cholera_data_who.csv")
-        if os.path.exists(_existing) and not force:
-            logger.info(f"  ⏭  {iso_code}: cholera_data_who.csv already exists; "
-                        f"skipping to avoid duplicate rows (use --force to override)")
+        todo.append((who_country, iso, country_dir))
+    if not todo:
+        logger.info("Nothing to convert.")
+        return 0
+
+    try:
+        try:
+            extract, problems = read_extract(args.who_data)
+        except (OSError, UnicodeDecodeError, csv.Error) as e:
+            raise Refused(f"cannot read the WHO extract {args.who_data}: {e}")
+        wanted = {who for who, _, _ in todo}
+        problems = [f"{c}: {p}" for c, p in problems if c in wanted]
+        for who_country, iso, _ in todo:
+            problems += [f"{iso}: {p}" for p in check_country_rows(extract.get(who_country, []))]
+        if problems:
+            raise Refused("the extract has rows that cannot be converted:\n  "
+                          + "\n  ".join(problems[:50])
+                          + (f"\n  ... and {len(problems) - 50} more" if len(problems) > 50 else ""))
+
+        calendar = load_calendar(args.calendar)
+        if calendar is None and not args.allow_iso_fallback:
+            raise Refused(f"WHO epi-week calendar not readable: {args.calendar}. Run "
+                          f"`python3 py/fetch_who_epiweek_calendar.py`, or pass "
+                          f"--allow-iso-fallback to date every week by ISO-week arithmetic.")
+        missing = defaultdict(set)
+        for who_country, iso, _ in todo:
+            for year, week, cases, deaths, _ in extract.get(who_country, []):
+                if week_key(year, week) not in (calendar or {}):
+                    missing[week_key(year, week)].add(iso)
+        if missing and not args.allow_iso_fallback:
+            listing = "\n  ".join(f"{k} ({', '.join(sorted(v))})" for k, v in sorted(missing.items()))
+            raise Refused(f"{len(missing)} WHO epi-week(s) are missing from {args.calendar}:\n  "
+                          f"{listing}\nRefresh the calendar with "
+                          f"`python3 py/fetch_who_epiweek_calendar.py` and run again, or pass "
+                          f"--allow-iso-fallback to date them by ISO-week arithmetic "
+                          f"(a week early in 2026).")
+        if missing:
+            logger.warning(f"--allow-iso-fallback: {len(missing)} week(s) dated by ISO-week "
+                           f"arithmetic: {sorted(missing)}")
+
+        blocked = [p for _, _, d in todo for p in not_writable(d)]
+        if blocked:
+            raise Refused("these targets are read-only (the baseline lock):\n  "
+                          + "\n  ".join(str(p) for p in blocked) + "\n" + UNLOCK_HINT)
+    except Refused as e:
+        logger.error(f"Nothing written: {e}")
+        return 1
+
+    written, failed = [], []
+    for who_country, iso, country_dir in todo:
+        rows = extract.get(who_country, [])
+        if not rows:
+            logger.warning(f"{iso}: no rows for {who_country!r} in the extract; existing files "
+                           f"(if any) left untouched")
             continue
-        if iso_code not in mosaic_countries:
-            logger.warning(f"⚠️  {iso_code} not in MOSAIC framework, skipping")
+        meta, data = convert_country(iso, who_country, rows, calendar, args.allow_iso_fallback)
+        old_rows = None
+        if (country_dir / DATA_FILE).exists():
+            with open(country_dir / DATA_FILE, newline="", encoding="utf-8") as fh:
+                old_rows = sum(1 for _ in csv.DictReader(fh))
+        try:
+            write_country(country_dir, render_csv(META_COLUMNS, meta),
+                          render_csv(DATA_COLUMNS, data))
+        except OSError as e:
+            logger.error(f"{iso}: write failed, files left as they were: {e}")
+            failed.append(iso)
             continue
-            
-        logger.info(f"Processing {who_country} ({iso_code})...")
-        
-        # Ensure country directory exists
-        country_path = os.path.join(DATA_PATH, iso_code)
-        os.makedirs(country_path, exist_ok=True)
-        
-        # Convert WHO data for this country
-        country_name = mosaic_countries[iso_code]['name']
-        metadata_entries, cholera_data_entries = convert_who_data_to_workflow(
-            who_data, iso_code, who_country
-        )
-        
-        if not metadata_entries and not cholera_data_entries:
-            logger.info(f"  ⚠️  No data found for {who_country}")
-            continue
-        
-        # Update country files
-        metadata_added, observations_added = update_existing_data(
-            iso_code, metadata_entries, cholera_data_entries
-        )
-        
-        total_metadata_added += metadata_added
-        total_observations_added += observations_added
-        if metadata_added > 0 or observations_added > 0:
-            countries_updated += 1
-        
-        logger.info("")
-    
-    # Final summary (logged only, no file output)
-    
-    logger.info("================================================================================")
-    logger.info("WHO DASHBOARD DATA CONVERSION COMPLETE")
-    logger.info("================================================================================")
-    logger.info(f"📊 WHO countries processed: {len(WHO_TO_ISO_MAPPING)}")
-    logger.info(f"🎯 MOSAIC countries updated: {countries_updated}")
-    logger.info(f"📝 Metadata sources added: {total_metadata_added}")
-    logger.info(f"📈 Data observations added: {total_observations_added}")
-    logger.info("")
-    logger.info("🎯 WHO DATA INTEGRATION BENEFITS:")
-    logger.info("• Recent surveillance data (2023-2025) from official WHO dashboard")
-    logger.info("• Weekly granularity for enhanced temporal resolution")
-    logger.info("• High reliability Level 1 sources with confidence weight 0.9")
-    logger.info(f"• Coverage across {len(WHO_TO_ISO_MAPPING)} MOSAIC framework countries present in WHO data")
-    logger.info("• Seamless integration with existing JHU baseline data")
-    logger.info("")
-    logger.info("✅ WHO dashboard integration completed successfully")
-    logger.info("================================================================================")
+        written.append(iso)
+        change = f"{old_rows} -> {len(data)}" if old_rows is not None else f"{len(data)} (new)"
+        logger.info(f"{iso}: wrote {country_dir / DATA_FILE} rows {change}; "
+                    f"{country_dir / META_FILE} {len(meta)} sources")
+
+    logger.info(f"WHO conversion: {len(written)} countries written"
+                + (f", {len(failed)} failed: {failed}" if failed else ""))
+    if written and args.refresh:
+        logger.info("If the baselines were locked, run `python3 py/protect_baselines.py lock` "
+                    "to re-lock them and record the new checksums.")
+    return 1 if failed else 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -12,7 +12,8 @@ Two sets:
 
 settings(iso) merges the overlay's defaults with the country's overrides:
   location_prefix    prefix written on new rows ("AFR", "SEAR")
-  accept_prefixes    prefixes read as this country (Somalia stays ["AFR"] for now)
+  accept_prefixes    prefixes read as this country (Somalia ["AFR", "EMR"]: JHU
+                     files it under WHO EMRO)
   template_pool      "africa" (shares the regional/continental seasonal pools)
                      or "none" (multi-week totals are written undistributed)
   count_basis_table  builder uses only rows typed in reference/count_basis/{ISO}.csv
@@ -22,8 +23,8 @@ settings(iso) merges the overlay's defaults with the country's overrides:
   warn_estimate_terms validator warns on national AI rows whose notes cite
                      estimates, models or burden figures (BGD)
 
-The overlay lives in its own file because py/get_iso_codes.py regenerates
-country_mapping.json with a fixed schema and would wipe added fields.
+The overlay lives in its own file because country_mapping.json keeps the
+fixed schema it was generated with (by py/get_iso_codes.py, since removed).
 """
 
 import json

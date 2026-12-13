@@ -59,7 +59,10 @@ containing them.
   Zeros from a part of a province (a former province) do not spread.
 - **Seasonal template:** the district's own (>= 3 outbreak-years of weekly data),
   else the province's (from the province series' observed weeks), else the
-  national one.
+  national one. Used only where the province series has no cases in a total's
+  span; elsewhere the total is spread in proportion to the province's weekly
+  cases (`fourier_province_curve`), and a remainder they leave no week for is
+  listed as `unplaced` in the unallocated file.
 - **Cumulative chains:** reports chain only when they are for the same place
   (engine change; national series verified identical).
 
@@ -101,9 +104,10 @@ outputs, then re-verified the fixes. It led to fixes for:
   as when a situation report lists more districts as an outbreak spreads (MWI
   2023).
 - **Zero-filled weekly tables erasing cases.** Weekly zeros give way to same-week
-  positive reports. The engine runs with `zero_coverage=False` for sub-national
-  builds, so zero weeks no longer make it skip a total; the national default is
-  unchanged. `source_zero_exclusions.csv` drops the zeros of the NGA UNICEF LGA
+  positive reports. The engine never counts a zero week as coverage or lets it
+  shrink a positive total (national and sub-national builds alike, since
+  2026-12); the total's residual goes to the empty weeks of its span.
+  `source_zero_exclusions.csv` drops the zeros of the NGA UNICEF LGA
   tables (UID 5116/21443, 98.9% zeros, duplicated).
 - **Sibling health districts dropped.** A district row reported beside same-depth
   siblings that it does not contain, and that is smaller than their sum, is
@@ -233,13 +237,13 @@ health-zone tables replace a spread JHU annual total; 2011-2013 +0.2-4%); every
 other country's province and district outputs are unchanged.
 
 **Known limits for DRC.**
-- 108 province-weeks where zones sum to more than twice the province: annual
-  zone totals (2017, 2020) are spread by the seasonal template while the province
-  has weekly reports; annual totals agree (Nord-Kivu 2017: 15,050 both).
-- Eight province-years before 2012 where zones exceed the province by more than
-  1.5x (Tshopo 2011: zone tables about 2,000, province 338). The province series
+- 10 province-weeks where zones sum to more than twice the province: zone
+  reports or totals larger than the province's own reports for the same weeks
+  (Tanganyika 2016: Kalemie 270 in a week the province reports 27).
+- Six province-years before 2012 where zones exceed the province by more than
+  1.5x (Tshopo 2011: zones about 2,500, province 338). The province series
   ignores partial lists inside a province total (Part C of the casebook).
-- 196 district rows unallocated (96 composite, 100 unknown; 109 positive).
+- 197 district rows unallocated (96 composite, 100 unknown, 1 unplaced; 110 positive).
 
 ## Pilot, re-ranked for administrative districts
 

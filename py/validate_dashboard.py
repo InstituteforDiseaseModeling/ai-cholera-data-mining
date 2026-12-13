@@ -27,18 +27,35 @@ must hold exactly the 40 MOSAIC countries, list only files that exist and parse,
 be current with its inputs (the weekly CSVs and unit lists it was built from),
 and never contain Kenya's local-only district series.
 
+Content, not just structure:
+  - the embedded checklist and source metadata carry exactly the columns the
+    page reads by header name (py/update_dashboard_data.py);
+  - every computed figure (<!--STAT:...--> span) equals a recomputation from
+    the coverage files (py/coverage_stats.py), and those files are not older
+    than the data they summarise;
+  - every file the published site links to or loads exists
+    (py/stage_pages.py's list: figures, data files, subnational JSON);
+  - every coverage figure's time window reaches the latest observation.
+Inside a build (update_dashboard.sh) the coverage files are the build's copy
+(DASHBOARD_STAT_INPUTS), and data written after the build started
+(DASHBOARD_BUILD_T0) does not count against it.
+
 Exit status: 0 all checks pass, 1 a check failed.
 
 Usage:
     python py/validate_dashboard.py [path]
 """
 
+import csv
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -289,9 +306,9 @@ def check(path):
     # ---- inline script syntax ----------------------------------------
     scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", t, re.S)
     node = shutil.which("node")
-    if not node:
-        print("  SKIP  inline script syntax (node not installed)")
-    else:
+    ok("node is installed, to check the page's scripts (install: brew install node, "
+       "or https://nodejs.org)", bool(node))
+    if node:
         for i, js in enumerate(scripts, 1):
             with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
                 fh.write(js)
@@ -345,10 +362,32 @@ def check(path):
        len(mosaic) == 40 and sorted(mosaic_rows(t)) == mosaic,
        f"{len(mosaic_rows(t))} rows; not MOSAIC: {sorted(set(mosaic_rows(t)) - set(mosaic))}")
     meta_keys = embedded_keys(t, "const embeddedMetadata")
-    leaked = sorted(set(meta_keys) - set(mosaic))
-    ok("embedded metadata limited to the 40 MOSAIC countries",
-       bool(meta_keys) and not leaked, f"non-MOSAIC keys: {leaked}")
+    ok("embedded metadata = exactly the 40 MOSAIC countries",
+       sorted(meta_keys) == mosaic,
+       f"{len(meta_keys)} keys; not MOSAIC {sorted(set(meta_keys) - set(mosaic))}, "
+       f"missing {sorted(set(mosaic) - set(meta_keys))}")
+    m = re.search(r"const completionChecklistCSV = `([^`]*)`;", t)
+    rows = list(csv.reader(io.StringIO(m.group(1).strip()))) if m else []
+    listed = sorted(r[1] for r in rows[1:] if len(r) >= 3)
+    ok("embedded checklist = exactly the 40 MOSAIC countries", listed == mosaic,
+       f"{len(listed)} rows")
+
+    # The page reads the embedded columns by header name; a missing one renders
+    # empty without an error (py/update_dashboard_data.py writes them).
+    import update_dashboard_data as udd
+    ok("embedded checklist columns = " + ", ".join(udd.EMBEDDED_CHECKLIST_FIELDS),
+       rows[:1] == [udd.EMBEDDED_CHECKLIST_FIELDS], f"header {rows[:1]}")
+    span = udd.js_object_span(t, "const embeddedMetadata")
+    heads = dict(re.findall(r"'([A-Z]{3})':\s*`([^\n`]*)", t[span[0]:span[1]])) if span else {}
+    bad = sorted(k for k, h in heads.items() if h != ",".join(udd.METADATA_FIELDS))
+    ok("embedded metadata columns = " + ", ".join(udd.METADATA_FIELDS),
+       bool(heads) and not bad, f"{len(bad)} countries differ: {bad[:5]}")
     pilot_checks(t, ok, "dashboard")
+
+    # ---- computed figures, their inputs, the files the site needs ----
+    check_stats(t, ok)
+    check_site_files(ok)
+    check_figure_windows(ok)
 
     # ---- figure URLs cache-busted to the current figure set ----------
     # Pages caches PNGs for 4 h at fixed URLs; without a current ?v= stamp the
@@ -374,6 +413,76 @@ def check(path):
     check_local_only(ok)
 
     return fails
+
+
+def check_stats(t, ok):
+    """Every STAT span equals a recomputation, and its inputs are current."""
+    import coverage_stats as cs
+    try:
+        want = cs.live_stats()
+    except cs.StatsError as e:
+        ok("computed figures can be recomputed (py/coverage_stats.py)", False, str(e))
+        return
+    spans = re.findall(r"<!--STAT:(\w+)-->(.*?)<!--/STAT-->", t, re.S)
+    wrong = sorted({f"{k}: page {v!r}, computed {want.get(k)!r}" for k, v in spans
+                    if k != "generated" and v != want.get(k)})
+    ok("every computed figure equals a recomputation from the coverage files",
+       bool(spans) and not wrong, "; ".join(wrong[:3]))
+
+    # Data written after this build started is the next build's business.
+    t0 = float(os.environ.get("DASHBOARD_BUILD_T0") or "inf")
+    pilots = cs.pilots_with_data()
+    for label, d, names, isos in (
+            ("coverage files", cs.input_dir(), cs.INPUTS, scope.mosaic_isos()),
+            ("pilot coverage files", cs.input_dir() / "pilot", cs.PILOT_INPUTS, pilots)):
+        if not isos:
+            continue
+        missing = [n for n in names if not (d / n).is_file()]
+        if missing:
+            ok(f"{label} present", False, f"missing in {d}: {', '.join(missing)}")
+            continue
+        t_in = min((d / n).stat().st_mtime for n in names)
+        newest = max(((f.stat().st_mtime, f) for iso in isos for layer in ("jhu", "who", "ai")
+                      for f in [ROOT / "data" / iso / f"cholera_data_{layer}.csv"]
+                      if f.exists() and f.stat().st_mtime <= t0), default=(0.0, None))
+        ok(f"{label} not older than the data (rebuild: bash update_dashboard.sh)",
+           newest[1] is None or t_in >= newest[0],
+           f"{newest[1].relative_to(ROOT) if newest[1] else ''} changed after the {label} in {d}")
+
+
+def check_site_files(ok):
+    """Every file the published pages link to or load exists (py/stage_pages.py)."""
+    import stage_pages
+    files, problems = stage_pages.required_files()
+    ok(f"every file the site links to or loads exists ({len(files)} files)", not problems,
+       "; ".join(problems[:4]) + (f" (+{len(problems) - 4} more)" if len(problems) > 4 else ""))
+
+
+def check_figure_windows(ok):
+    """Each coverage figure's recorded window reaches the latest observation
+    and the current month (py/figure_meta.py)."""
+    import coverage_stats as cs
+    import figure_meta
+    try:
+        latest = cs.latest_observation()
+    except cs.StatsError as e:
+        ok("latest observation known", False, str(e))
+        return
+    need = max(latest, date.today().replace(day=1).isoformat())
+    figs = [ROOT / "figures" / "dashboard" / "plots" / "cholera_coverage_barplot.png"]
+    figs += sorted((ROOT / "figures" / "dashboard" / "heatmaps").glob("cholera_coverage_heatmap_*.png"))
+    figs += sorted((ROOT / "figures" / "dashboard" / "timelines").glob("*_dual_timeline.png"))
+    short = []
+    for f in figs:
+        try:
+            end = figure_meta.window_end(f)
+        except (OSError, ValueError) as e:
+            short.append(f"{f.relative_to(ROOT)}: unreadable ({e})")
+            continue
+        if not end or end < need:
+            short.append(f"{f.relative_to(ROOT)}: {end or 'no window recorded'}")
+    ok(f"coverage figures reach the latest observation ({latest}) and this month "
+       f"({len(figs)} figures)", len(figs) >= 43 and not short, "; ".join(short[:3]))
 
 
 def check_local_only(ok):

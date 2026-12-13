@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Liveness heartbeat for the unattended 40-country run.
+"""Run-status snapshot for the unattended 40-country run.
 
 The dashboard is only rebuilt when a country *finishes*. A country takes about
 four hours, so for most of the run the published dashboard is hours stale and
 gives no sign that anything is alive - the run looks dead from outside even
-while it is working normally. This writes a small status file every few minutes
-so progress can be watched remotely between country completions.
+while it is working normally. The heartbeat (py/run_heartbeat.sh) calls this
+every few minutes during a run, so progress can be watched remotely between
+country completions.
+
+The page is a static snapshot, labelled with the time it was written: it does
+not refresh itself, and once a run ends it stays as the run left it. Both
+files are public, so they hold run progress only - nothing about the machine
+(no power state, process ids or host details). Whether the machine is on
+battery, which matters to an unattended run (it sleeps after 10 min unplugged),
+is printed to the local log instead.
 
 Usage:
     python py/run_status.py                # write dashboard/run_status.{json,html}
-    python py/run_status.py --publish      # ...and commit+push them
+    python py/run_status.py --publish      # ...and commit+push them (exit 1 if that fails)
 """
 import argparse
 import csv
@@ -62,7 +70,7 @@ def newest_file(d):
 
 
 def power_source():
-    """('AC'|'Battery'|None, battery_percent or None).
+    """('AC'|'Battery'|None, battery_percent or None), for the local log only.
 
     Worth reporting because it is the difference between a run that finishes and
     one that silently stops. This machine is configured `sleep 0` on AC but
@@ -82,12 +90,9 @@ def power_source():
 
 def collect():
     now = time.time()
-    src, pct = power_source()
     st = {
         "generated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-        "power_source": src, "battery_percent": pct,
-        "on_battery": src == "Battery",
-        "runner_alive": False, "runner_pid": None, "runner_elapsed_minutes": None,
+        "runner_alive": False, "runner_elapsed_minutes": None,
         # Countries run up to PARALLEL at a time, so this is a list. The
         # singular keys below are the first entry, kept so anything reading the
         # older shape still works.
@@ -102,10 +107,9 @@ def collect():
         m = re.match(r"\s*(\d+)\s+(\S+)\s+(.*)$", line)
         if not m:
             continue
-        pid, et, args = int(m.group(1)), m.group(2), m.group(3)
+        et, args = m.group(2), m.group(3)
         if "run_all_countries.sh" in args and args.startswith("bash"):
             st["runner_alive"] = True
-            st["runner_pid"] = pid
             st["runner_elapsed_minutes"] = round(etime_to_minutes(et), 1)
         cm = re.match(r"^claude -p ([A-Z]{3})\b", args)
         if cm:
@@ -157,9 +161,13 @@ def collect():
         # run with --only (reference/pipeline_countries.json) is listed apart
         # so the page never reads "41/40".
         mosaic = set(scope.mosaic_isos())
-        st["done"] = sorted(i for i, s in last.items() if s == "done" and i in mosaic)
+        # done_noyield is complete too: every stage ran and found nothing new.
+        # The runner and the supervisor skip such a country; counting it here as
+        # not done made the page disagree with them.
+        finished = ("done", "done_noyield")
+        st["done"] = sorted(i for i, s in last.items() if s in finished and i in mosaic)
         st["attempted_not_done"] = sorted(i for i, s in last.items()
-                                          if s != "done" and i in mosaic)
+                                          if s not in finished and i in mosaic)
         st["pilots"] = {i: s for i, s in sorted(last.items()) if scope.is_pilot(i)}
         st["countries_done"] = len(st["done"])
     return st
@@ -193,29 +201,19 @@ def html(st):
     else:
         active_tbl = "<small>none</small>"
 
-    if st["on_battery"]:
-        pct = f' ({st["battery_percent"]}%)' if st["battery_percent"] else ""
-        pwr = ('<b style="color:#b3261e">ON BATTERY' + pct + '</b>'
-               ' &mdash; this machine sleeps after 10 min unplugged and the run '
-               'stops with it. caffeinate cannot prevent that on battery. Plug it in.')
-    elif st["power_source"] == "AC":
-        pwr = 'AC power <small>(sleep disabled on AC, so the run can continue)</small>'
-    else:
-        pwr = None
-
+    when = st["generated_at"].replace("T", " ")
     body = "".join([
-        row("Status", f'<b style="color:{colour}">{badge}</b>'),
-        row("Power", pwr),
+        row(f"Status at {when}", f'<b style="color:{colour}">{badge}</b>'),
         row("Countries complete", f'{st["countries_done"]} of {st["countries_total"]}'
                                   f' &nbsp;<small>{", ".join(st["done"]) or "none yet"}</small>'),
         row(f'In progress ({len(st["active"])})', active_tbl),
         row("Runner uptime", mins(st["runner_elapsed_minutes"])),
-        row("Heartbeat written", st["generated_at"]),
     ])
     return f"""<!doctype html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="120">
-<title>MOSAIC cholera run status</title>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<title>MOSAIC cholera run status (snapshot)</title>
 <style>
  body{{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
       margin:2.5rem auto;max-width:44rem;padding:0 1rem;color:#1a1a1a}}
@@ -229,12 +227,13 @@ def html(st):
  table.sub th{{color:#888;font-size:.8rem;text-transform:uppercase}}
 </style></head><body>
 <h1>MOSAIC AI cholera pipeline &mdash; run status</h1>
-<div><small>Auto-refreshes every 2 minutes. Heartbeat is written every 10 minutes
-while the run is active.</small></div>
+<div><small>Snapshot written {when}. It is rewritten every few minutes while a
+run is in progress and does not update itself: reload for the latest, and read
+an old time as a run that has ended or stopped publishing.</small></div>
 <table>{body}</table>
 <p class="note">A country runs seven agents and takes roughly four hours, so the
-main dashboard only changes when one finishes. This page changes continuously,
-and is the quickest way to tell whether the run is alive.
+main dashboard only changes when one finishes; between completions this
+snapshot shows whether a run is in progress.
 &nbsp;<a href="dashboard.html">Full dashboard &rarr;</a></p>
 </body></html>
 """
@@ -249,22 +248,28 @@ def main():
 
     st = collect()
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JSON.write_text(json.dumps(st, indent=2) + "\n")
-    OUT_HTML.write_text(html(st))
+    for path, text in ((OUT_JSON, json.dumps(st, indent=2) + "\n"), (OUT_HTML, html(st))):
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(text)
+        tmp.replace(path)
 
     if not a.quiet:
         who = ", ".join(f"{a['iso']} ag{a['agent'] or '-'}/7"
                         f"{' STALLED' if a.get('stalled') else ''}"
                         for a in st["active"]) or "none"
+        src, pct = power_source()
+        power = f"  ON BATTERY ({pct}%): the machine sleeps after 10 min unplugged" \
+            if src == "Battery" else ""
         print(f"{'RUNNING' if st['runner_alive'] else 'NOT RUNNING'}  "
-              f"done={st['countries_done']}/40  active[{len(st['active'])}]: {who}")
+              f"done={st['countries_done']}/40  active[{len(st['active'])}]: {who}{power}")
 
     if a.publish:
-        sys.path.insert(0, str(ROOT / "py"))
-        from publish import publish
+        import publish
         msg = (f"Run heartbeat: {st['countries_done']}/40 complete, "
                f"active {', '.join(a['iso'] for a in st['active']) or 'none'}")
-        print(publish(["dashboard/run_status.json", "dashboard/run_status.html"], msg))
+        result = publish.publish(["dashboard/run_status.json", "dashboard/run_status.html"], msg)
+        print(result)
+        return 0 if publish.succeeded(result) else 1
     return 0
 
 

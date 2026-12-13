@@ -55,12 +55,18 @@ detector set far above any real country; it is not a budget to plan around.
 When you brief an agent, state the yield rule and say explicitly that it has no
 time limit.
 
-**Resuming.** If `workflow_state.json` already has entries for this cycle,
-check each agent's `stopping_reason`. Any agent that stopped for time,
-wall-clock, deadline, time box, session end, or anything other than (a) 3
-consecutive sub-5% batches or (b) 12 batches, is **not complete**: redeploy it
-to continue from its last batch until the yield rule is met, before moving to
-the next agent. Do not re-run agents that genuinely saturated.
+**Resuming.** The runner names the run cycle in your prompt ("ETH (run cycle
+2027-01) ..."), rolls an earlier cycle's `workflow_state.json` over to
+`workflow_state_pre_<cycle>.json` before you start, and `py/workflow_state.py`
+stamps entries with it (from `MOSAIC_RUN_CYCLE`). Only this cycle's entries
+count: never resume, skip or shorten an agent because of `previous_cycles`, a
+`workflow_state_pre_*.json` file, or an entry whose `cycle_id` is not this
+cycle's. Within this cycle, check each agent's `stopping_reason`. Any agent that
+stopped for time, wall-clock, deadline, time box, session end, or anything other
+than (a) 3 consecutive sub-5% batches or (b) 12 batches, is **not complete**:
+redeploy it to continue from its last batch until the yield rule is met, before
+moving to the next agent. Do not re-run agents that genuinely saturated in this
+cycle.
 
 ## Before deploying anything
 
@@ -86,8 +92,8 @@ terms, candidate health-ministry domains, and cholera seasonality.
 version of this agent was told it had an "internal database of all 40 MOSAIC
 framework countries"; no such database existed, so every province list and
 ministry URL it produced was unverifiable model recall that varied between runs.
-`country_profiles.json` is that database, made real: 40 countries, 596
-first-level administrative units, 244 cities, 53 ministry domains, 15 languages.
+`country_profiles.json` is that database, made real: 40 countries, 608
+first-level administrative units, 244 cities, 55 ministry domains, 15 languages.
 
 **Pilot countries.** If the profile entry has a `country_notes` field (pilot
 countries listed in `reference/pipeline_countries.json`; currently Nepal NPL and
@@ -103,7 +109,7 @@ this country is outside the 40 and its rules differ:
   lists to use in place of WHO AFRO, Africa CDC and francophone/lusophone
   archives.
 - Agent 3 writes no zero rows for a pilot whose notes say so; brief it to
-  document absence evidence in its search log and `cholera_presence_ai.csv`.
+  document absence evidence where the notes direct (Nepal: its search log only).
 - If the notes say Agent 3 is **repurposed** (Bangladesh), do not brief it for
   zero-transmission validation. Brief it, with the same subagent type, to map
   the surveillance system year by year as the notes describe; it writes no
@@ -116,7 +122,8 @@ Then initialise:
 ```bash
 mkdir -p ./data/$ISO
 printf '=== AGENT 1 INITIALIZATION ===\nCountry: %s (%s)\nStart: %s\nStatus: INITIALIZED\n\n' \
-  "$COUNTRY_NAME" "$ISO" "$(date '+%Y-%m-%d %H:%M:%S')" > ./data/$ISO/search_log_agent_1.txt
+  "$COUNTRY_NAME" "$ISO" "$(date '+%Y-%m-%d %H:%M:%S')" >> ./data/$ISO/search_log_agent_1.txt
+# Append (>>), never truncate: a resumed run must not erase Agent 1's log.
 # The runner owns the dashboard. Do not run update_dashboard.sh: it rebuilds all
 # 40 weekly series and commits to git, so with countries running in parallel two
 # of them collide on .git/index.lock and on each other's output.

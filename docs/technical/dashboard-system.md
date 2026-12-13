@@ -51,11 +51,11 @@ This command automatically:
 ### What Agents SHOULD Do:
 - Create/update cholera_data_ai.csv and metadata_ai.csv
 - Complete search_log_agent_X.txt files
-- Generate search_report.txt (Agent 6 only)
-- Run `bash update_dashboard.sh` after completion
+- Generate search_report.txt (Agent 7 only)
 
 ### What Agents should NOT Do:
 - Edit dashboard CSV files manually
+- Run `bash update_dashboard.sh`: the runner rebuilds the dashboard
 - Update status fields
 - Calculate progress metrics
 - Modify completion timestamps
@@ -113,9 +113,11 @@ names an id that does not exist.
 - Synchronized date ranges across all plots
 
 ### 3. Embedded Data
-- Week count data extracted and embedded in HTML
-- Automatic CSV data integration
-- Real-time updates on dashboard refresh
+`py/update_dashboard_data.py` embeds two blobs in `dashboard/dashboard.html` on
+every build: `completionChecklistCSV` (country, iso, status) and
+`embeddedMetadata` (every MOSAIC country's `metadata_ai.csv`, in the eight
+columns the page reads). The observations are not embedded: the page fetches
+`data/{ISO}/cholera_data_ai.csv` when a country is opened.
 
 ### 4. Time Series: Subnational Tab
 The **Time Series: Subnational** tab shows the province (ADM1) and district (ADM2) weekly
@@ -167,8 +169,8 @@ have a deaths figure.
   `reference/subnational/adm{1,2}_units.csv`. It reads its inputs strictly: a
   row with more fields than the header, a weekly file cut off part-way through a
   row, a missing column or text that is not UTF-8 also fails it. The unattended publishers
-  (`run_all_countries.sh`, `py/run_heartbeat.sh`, `py/rebuild_on_completion.sh`)
-  all go through `py/rebuild_dashboard.py`, which rebuilds and publishes in one
+  (`run_all_countries.sh`, `py/run_heartbeat.sh`)
+  both go through `py/rebuild_dashboard.py`, which rebuilds and publishes in one
   hold of the dashboard lock. After a failed rebuild it publishes the data but
   not the dashboard, so the live page keeps its last good version.
 - Queued rebuilds coalesce: under the lock, `update_dashboard.sh` skips a
@@ -191,13 +193,29 @@ local-only countries and the rules live in `py/local_only.py`
 `{"local_only": true}`, and the tab says that the series is kept local.
 
 A path is local-only when any folder or file name in it carries the country (KEN,
-Kenya) and any carries a district-level marker (adm2-adm9, admin2, district,
-subcounty, line list), when it contains the line list's own names, or when it is
-in `reference/subnational/local/`. So renamed copies such as
-`backup/old_cholera_adm2_weekly_KEN.csv` or `figures/district/countries/KEN.png`
-are caught. A file is also local-only, whatever its name, when its content is
-identical to a local-only file on disk, and a renamed file is judged by its old
-name as well as its new one (renames are detected whatever `diff.renames` says).
+Kenya) and any carries a sub-national marker (adm2-adm9 or admin2-admin9,
+district, subcounty, sublocation, line list, health facility, constituency,
+village, or "ward" as a word of its own), when it contains the line list's own
+names, or when it is in `reference/subnational/local/`. So renamed copies such as
+`backup/old_cholera_adm2_weekly_KEN.csv`, `figures/district/countries/KEN.png` or
+`data/KEN/cholera_ward_weekly.csv` are caught. A renamed file is judged by its
+old name as well as its new one (renames are detected whatever `diff.renames`
+says).
+
+A staged or pushed file is also local-only, whatever its name, when its content
+is a copy of a local-only file: byte for byte; the same text once a byte-order
+mark, CR/CRLF line endings and trailing whitespace are set aside; a partial copy
+(at least 20 of its distinct data lines are local-only lines that are not
+already public, and they make up 80% of its data lines or number 200 or more);
+or a gzip, bz2, xz, zip or tar file holding any of these or a member with a
+local-only name. A file the check cannot read, such as an encrypted archive or
+one that unpacks to more than 256 MiB, is refused. The comparison uses
+fingerprints (hashes, never content) of every local-only file found anywhere in
+the work tree, kept in `.git/local_only/fingerprints.json`. Every check adds to
+them and nothing is ever removed, so copies of files that were moved or deleted
+are still caught. Do not delete that file: it is the only record of deleted
+originals. `python3 py/local_only.py --refresh` adds the files on disk and says
+how many it holds.
 
 The safeguards:
 - `.gitignore` excludes them, through globs that `py/local_only.py --gitignore
@@ -207,17 +225,19 @@ The safeguards:
   with `python3 py/local_only.py --install-hooks`. Without python3 they fall back
   to the name rules alone (a `grep -iE` pattern generated from the same rules),
   and they refuse outright if the check cannot run.
-- `update_dashboard.sh --publish` never stages the files. It refuses to commit if
-  one is staged, and refuses to push if an unpushed commit carries one.
-- `py/publish.py` unstages any that get staged, and does not push while an
-  unpushed commit carries one.
+- `py/publish.py`, which every publish goes through (`update_dashboard.sh
+  --publish`, the runner and the heartbeat, all via `py/rebuild_dashboard.py`),
+  unstages any that get staged, and does not push while an unpushed commit
+  carries one.
 - `py/validate_dashboard.py` fails if git tracks one. While local-only files are
   on disk, it also fails if the hooks are missing or out of date.
 
 `py/tests/test_local_only.py` checks that the rules, the `.gitignore` globs and
-the hooks' fallback pattern match exactly the same paths, over some 2,900
-generated names. In scratch repositories it also tests the staged, tracked,
-unpushed and pre-push checks, both hooks with and without python3,
+the hooks' fallback pattern match exactly the same paths, over some 9,000
+generated names. In scratch repositories, with synthetic files only, it also
+tests the staged, tracked, unpushed and pre-push checks, the content checks
+(re-encoded, partial and compressed copies, and copies of moved or deleted
+originals), the fingerprint store, both hooks with and without python3,
 `py/publish.py`, the validator's check and the command line.
 `py/tests/test_rebuild_dashboard.py` tests the dashboard lock, the coalescing in
 `update_dashboard.sh` and what `py/rebuild_dashboard.py` publishes.
@@ -234,11 +254,9 @@ bash update_dashboard.sh
 
 ## Update Points
 
-Run dashboard update after:
-- Agent 1 completion
-- Each subsequent agent completion
-- Agent 6 final quality audit
-- Any significant data additions
+The runner (`run_all_countries.sh`) rebuilds the dashboard after each country
+finishes, and the heartbeat at its checkpoints, through `py/rebuild_dashboard.py`.
+Run `bash update_dashboard.sh` by hand only outside a run.
 
 ## Benefits
 

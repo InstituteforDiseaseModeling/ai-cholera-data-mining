@@ -1,136 +1,90 @@
-# MOSAIC AI Cholera Data Collection - Python Scripts
+# Python tools
 
-This directory contains the essential Python scripts for the MOSAIC AI Cholera Data Collection project. The scripts have been consolidated and streamlined to eliminate deprecated functionality and reduce duplication.
+Run every script from the repository root, e.g. `python3 py/validate_quality.py --help`.
+Each script's docstring is its full documentation; this page is the map.
 
-## 📋 **CORE SCRIPTS (Essential)**
+## Writing and checking data (agents use these)
 
-### **1. configure_countries.py** 🔧
-**Purpose**: Creates directories and customized workflow files for all 40 MOSAIC framework countries
-- **Usage**: `python py/configure_countries.py`
-- **Output**: Country-specific directories and workflow files in `./data/{ISO}/`
-- **When to run**: Initial project setup, or when adding new countries
-- **Dependencies**: Requires `reference/country_mapping.json`
+| Script | Purpose |
+|---|---|
+| `add_observation.py` | Writes new rows to `metadata_ai.csv`, `cholera_data_ai.csv` and `cholera_presence_ai.csv` (`register-source`, `add`, `add-zero`, `add-presence`) |
+| `revise_observation.py` | Correct, re-weight, annotate or retract an existing row or presence record |
+| `data_rules.py` | The rules the writers, the repair tool and the validator share |
+| `validate_quality.py` | The data gate: every CLAUDE.md rule as a check; exits non-zero on any ERROR |
+| `repair_data_integrity.py` | Mechanical repair of known defect classes (`--dry-run` / `--apply`) |
+| `xref_harvest.py` | Cross-country harvest: figures for one country found in documents collected for another |
+| `reliefweb.py` | ReliefWeb search and reading through its API |
+| `check_urls.py` | URL check of every `metadata_ai.csv` |
 
-### **2. update_dashboard_data.py** 📊
-**Purpose**: **UNIFIED DASHBOARD UPDATER** - Single command to update all dashboard components
-- **Usage**: `python py/update_dashboard_data.py` or `bash update_dashboard.sh`
-- **What it does**:
-  - Updates completion checklist based on file analysis
-  - Generates 3-source timeline coverage plots (AI, WHO, JHU)
-  - Creates timeline week counts CSV
-  - Updates dashboard HTML with embedded data
-- **When to run**: After agent completions, for dashboard refresh
-- **Replaces**: Multiple previous scripts (timeline plots, week counts, checklist updates)
+## Gaps and reference data
 
-### **3. initialize_country.py** 🚀
-**Purpose**: Automated country initialization for Agent 1 workflow start
-- **Usage**: `python py/initialize_country.py {ISO_CODE}`
-- **What it does**:
-  - Creates initial Agent 1 log file
-  - Prepares country for workflow execution
-  - Provides initialization confirmation
-- **When to run**: When starting work on a new country
+| Script | Purpose |
+|---|---|
+| `analyze_effective_gaps.py` | Gaps left after JHU + WHO + AI (`reference/effective_*`); `--layers JHU WHO --prefix baselineonly` for the baseline alone |
+| `build_country_profiles.py` | Builds `reference/country_profiles.json` from `country_profiles_data_{a,b,pilot}.py` (`--check` compares only) |
+| `verify_country_profiles.py` | URL check of the ministry domains in the profiles |
+| `scope.py` | The 40 MOSAIC countries, the pilots, and the location prefixes each accepts |
 
-## 📚 **REFERENCE DATA GENERATORS**
+## Baselines (owner only; locked during runs)
 
-### **5. get_iso_codes.py** 🌍
-**Purpose**: Extracts and formats ISO country codes from MOSAIC data
-- **Usage**: `python py/get_iso_codes.py`
-- **Output**: Country mapping files in `reference/`
-- **When to run**: When updating country lists or reference data
-- **Features**: Generates mapping files, ISO lists, usage instructions
+| Script | Purpose |
+|---|---|
+| `convert_jhu_to_workflow.py` | JHU database to `cholera_data_jhu.csv` / `metadata_jhu.csv` |
+| `convert_who_to_workflow.py` | WHO dashboard extract to `cholera_data_who.csv` / `metadata_who.csv` (`--refresh` to rebuild) |
+| `fetch_who_epiweek_calendar.py` | WHO epi-week to calendar-date cache, needed before converting new WHO weeks |
+| `import_jhu_archive.py` | Sub-national weekly rows from the JHU public archive (needs R) |
+| `protect_baselines.py` | `lock`, `arm`, `verify`, `unlock` the baseline files and their checksums |
 
-### **6. get_surveillance_gaps.py** 📊
-**Purpose**: Creates agent-friendly surveillance coverage reference with gap analysis
-- **Usage**: `python py/get_surveillance_gaps.py`
-- **Output**: `reference/agent_quick_reference.csv` with gap targeting data
-- **When to run**: When updating surveillance coverage analysis
-- **Features**: Gap identification, priority period analysis, agent-friendly formats
+## Weekly series
 
-## 🔬 **SPECIALIZED DATA ANALYSIS**
+| Script | Purpose |
+|---|---|
+| `build_weekly_timeseries.py` | National weekly series, `data/{ISO}/cholera_weekly_{ISO}.csv` (read by MOSAIC-pkg) |
+| `build_province_weekly.py`, `build_district_weekly.py` | Province (ADM1) and district (ADM2) weekly series |
+| `validate_weekly_series.py`, `validate_province_series.py`, `validate_district_series.py` | Checks for the three series |
+| `plot_province_series.py`, `plot_district_series.py` | Their summary figures |
+| `export_subnational_dashboard.py` | Monthly JSON for the dashboard's Subnational tab |
+| `regression_snapshot.py` | Deterministic regression snapshot of the 40 countries |
 
-### **7. generate_monthly_surveillance_matrix_v2.py** 📅
-**Purpose**: Creates comprehensive monthly surveillance matrix using full MOSAIC data
-- **Usage**: `python py/generate_monthly_surveillance_matrix_v2.py`
-- **Output**: Monthly matrix format for surveillance analysis
-- **When to run**: For monthly analysis and reporting needs
-- **Use case**: Monthly surveillance reports, trend analysis
+## Dashboard build (run by `update_dashboard.sh`)
 
-## 🛠️ **MAINTENANCE UTILITIES**
+| Script | Purpose |
+|---|---|
+| `coverage_stats.py` | The coverage figures behind the dashboard's headline numbers |
+| `generate_coverage_barplot.py`, `generate_coverage_heatmap.py`, `generate_dual_timeline_plots.py` | Coverage figures |
+| `figure_meta.py` | Shared figure helpers (which rows a country's figures draw; time windows) |
+| `update_dashboard_data.py` | Completion checklist and the data embedded in `dashboard/dashboard.html` |
+| `generate_country_status_page.py` | Country status table and computed figures |
+| `stamp_figure_versions.py` | Cache-busting `?v=` stamps on figure URLs |
+| `validate_dashboard.py` | Structural checks before publishing |
+| `derived_outputs.py` | Saves the derived series before a build and restores them if it fails |
+| `rebuild_dashboard.py` | Rebuild and (with `--publish`) publish under one hold of the dashboard lock |
+| `publish.py` | Serialised git add, commit and push (branch `main` only) |
+| `stage_pages.py` | The exact file set GitHub Pages deploys |
+| `serve_dashboard.py` | Local web server for viewing the dashboard |
 
-### **9. update_workflow_dashboard_commands.py** 🔄
-**Purpose**: Updates existing country workflow files with unified dashboard commands
-- **Usage**: `python py/update_workflow_dashboard_commands.py`
-- **What it does**: Systematically updates all 40 country workflow files
-- **When to run**: When updating workflow templates or dashboard commands
-- **Use case**: Maintenance, workflow standardization
+## Runs (used by `run_all_countries.sh`)
 
-## 🎯 **USAGE PATTERNS**
+| Script | Purpose |
+|---|---|
+| `runner_checks.py` | Read-only preflight checks |
+| `workflow_state.py` | Per-country agent state and run cycles (`begin-cycle`, `show`) |
+| `recency_prompt.py` | Prompts for a recency-only pass |
+| `run_status.py`, `run_heartbeat.sh` | Run status page and heartbeat |
+| `run_supervisor.sh` | Relaunches the runner across spend-limit resets |
+| `limit_reset.py` | Seconds until a spend limit resets |
+| `reconcile_manifest.py` | Marks countries done that completed but were mis-scored (manual) |
+| `with_lock.py` | Runs a command under a named lock (`gaps`, `dashboard`) |
+| `start_dugong_run.sh` | Starts an unattended run on the dugong host in tmux |
 
-### **Daily Agent Workflow**
-```bash
-# Agent 1 initialization
-python py/initialize_country.py {ISO_CODE}
+## Local-only data guard
 
-# After each agent completion
-bash update_dashboard.sh
-```
+| Path | Purpose |
+|---|---|
+| `local_only.py` | Rules that keep Kenya's line-list district data out of git and the published site (`--install-hooks`, `--refresh`) |
+| `hooks/` | The pre-commit and pre-push hooks it installs |
 
-### **Project Setup**
-```bash
-# Initial setup (run once)
-python py/configure_countries.py
-python py/get_iso_codes.py
-python py/get_surveillance_gaps.py
-```
+## Tests
 
-### **Data Analysis**
-```bash
-# Specialized exports (as needed)
-# python py/generate_weekly_surveillance_longform.py  # REMOVED - no longer needed
-python py/generate_monthly_surveillance_matrix_v2.py
-```
-
-### **Maintenance**
-```bash
-# Update workflows (when needed)
-python py/update_workflow_dashboard_commands.py
-```
-
-## 📈 **SCRIPT CONSOLIDATION HISTORY**
-
-### **Removed (Deprecated)**
-- `generate_timeline_plots.py` → Replaced by 3-source version
-- `generate_monthly_surveillance_matrix.py` → Replaced by v2
-- `generate_timeline_plots_3sources.py` → REMOVED (deprecated, replaced by dual_timeline plots)
-- `generate_timeline_week_counts.py` → Integrated into unified dashboard updater
-- `generate_timeline_data.py` → Replaced by PNG plot system
-
-### **Key Improvements**
-- **Unified Dashboard System**: Single command replaces multiple scripts
-- **Eliminated Duplication**: Removed superseded versions
-- **Better Organization**: Clear separation of core vs specialized scripts
-- **Simplified Workflow**: Agents only need to know `bash update_dashboard.sh`
-
-## 🔧 **DEPENDENCIES**
-
-### **Required Python Packages**
-- `pandas` - Data processing
-- `matplotlib` - Plot generation
-- `pathlib` - File path management
-- `json` - Configuration file handling
-- `csv` - Data file processing
-- `PIL` (Pillow) - Image processing for plot cropping
-
-### **Required Data Files**
-- `reference/country_mapping.json` - Country information
-- `../MOSAIC-data/processed/cholera/weekly/` - Surveillance data
-- `./data/{ISO}/cholera_data.csv` - AI-enhanced data
-
-## 📝 **NOTES**
-
-- All scripts are designed to be run from the project root directory
-- The unified dashboard system (`update_dashboard_data.py`) is the main entry point for dashboard updates
-- Specialized scripts are maintained for specific analysis needs but are not part of the daily workflow
-- Country-specific files are automatically generated and should not be manually edited
-- The script collection has been optimized for maintainability and ease of use
+`python3 -m pytest -q py/tests` runs the suite (a few minutes). Tests work on temporary
+copies and never write to `data/` or `reference/`.

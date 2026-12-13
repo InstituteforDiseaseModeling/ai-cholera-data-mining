@@ -22,6 +22,12 @@ and the national evidence ladder.
                        split area, applied to each district in it (zero for an area
                        is zero in every part). Never placed in a week where the
                        district has a positive report.
+  Spreading  A multi-week total is spread in proportion to its province's weekly
+             series (method fourier_province_curve) wherever that series has
+             cases in the total's span, and along the seasonal template below
+             only where it has none. A residual for which the province's curve
+             leaves no week is listed in the unallocated file (status
+             unplaced), not placed.
   Seasonal   The district's own Fourier template where it has >= MIN_YEARS
   template   outbreak-years of weekly data; else its province's (from the
              province series' observed weeks, same rule); else the national one.
@@ -55,7 +61,6 @@ BASE_DIR = bpw.BASE_DIR
 DATA_DIR = bpw.DATA_DIR
 SUB_DIR = bpw.SUB_DIR
 SUMMARY_CSV = SUB_DIR / "district_build_summary.csv"
-EXCLUDE = set()   # DRC was excluded 2026-11-25 to 2026-11-27; now built at health-zone level
 
 # LOCAL ONLY. Kenya's sub-county series uses the MOSAIC-Kenya line-list weekly
 # aggregates (Kenya MoH / KEMRI record-level data in a private repository). Its
@@ -64,9 +69,8 @@ EXCLUDE = set()   # DRC was excluded 2026-11-25 to 2026-11-27; now built at heal
 # published. Decision 2026-11-25. The set and the path rules live in
 # py/local_only.py, which the publish steps also use.
 from local_only import LOCAL_ONLY  # noqa: E402
-SLOT_DISTRICTS = {"UGA", "MWI"}   # countries whose districts sit in the province slot in every era
-# (era-specific slot districts, e.g. BDI Rumonge before 2015, are in adm2_slot_districts.csv)
 MAX_SPREAD_DAYS = None   # None = spread every multi-week total (as the province/national builds)
+ADM1_ROOT = DATA_DIR     # where the province series is read from; main() sets it to --out-dir
 KEN_LINELIST = BASE_DIR.parent / "MOSAIC-Kenya" / "output" / "data" / \
     "data-kenya-cholera-weekly-subcounties.csv"
 # MOSAIC-Kenya: conflict_bracketed weeks are drawn at random between two
@@ -81,6 +85,9 @@ RECON_COLS = ["iso_code", "adm1_name", "year", "iso_week", "week_start", "provin
 UNALLOC_COLS = ["iso_code", "source_database", "Index", "Location", "TL", "TR", "sCh",
                 "deaths", "adm1_name", "status", "reason"]
 SEP = "||"   # unit key: adm1_name || adm2_name
+CURVE = "province_curve"   # method fourier_province_curve: spread along the province series
+UNPLACED_REASON = ("residual of a multi-week total: the province series has no cases in "
+                   "the weeks of its span the district leaves empty")
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +188,8 @@ def district_of(parts, prov, prov_level, iso, al2, by_prov, tl=None):
     """
     (raw district, index of the first segment below it, single_unit) or (None, None, None).
     The province slot holds a district only in countries whose data file districts
-    there (SLOT_DISTRICTS: UGA, MWI) and when the province resolver says the slot
+    there (adm2_slot_districts.csv: UGA and MWI in every era, BDI Rumonge before
+    2015, ...) and when the province resolver says the slot
     is a PART of the province. Elsewhere a 'part' slot is a former province or
     area (BDI's pre-2025 provinces share names with 2025 communes) and its rows
     are province-level. When the slot IS the province, the row is a province
@@ -254,7 +262,7 @@ def district_split_children(al2, units):
 
 def province_templates(iso):
     """{adm1: (template, label)} from the province series' observed positive weeks."""
-    p = DATA_DIR / iso / f"cholera_adm1_weekly_{iso}.csv"
+    p = bpw.series_path(ADM1_ROOT, iso, f"cholera_adm1_weekly_{iso}.csv")
     rows = defaultdict(list)
     if p.exists():
         with open(p, newline="", encoding="utf-8") as fh:
@@ -268,6 +276,24 @@ def province_templates(iso):
         if n_yrs >= btw.MIN_YEARS:
             out[prov] = (tmpl, f"province_k{k}")
     return out
+
+
+def province_weeks(iso):
+    """{adm1: {(year, week): sCh}}: every week of this run's province series."""
+    p = bpw.series_path(ADM1_ROOT, iso, f"cholera_adm1_weekly_{iso}.csv")
+    out = defaultdict(dict)
+    if p.exists():
+        with open(p, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r["sCh"] not in ("", None):
+                    out[r["adm1_name"]][(int(r["year"]), int(r["iso_week"]))] = float(r["sCh"])
+    return out
+
+
+def unplaced_rows(ediag, prov):
+    """Residuals the province's curve left no week for, as unallocated-file entries."""
+    return [(dict(r, sch=cases, deaths=deaths), prov, "unplaced", UNPLACED_REASON)
+            for r, cases, deaths in ediag.get("curve_unplaced", ())]
 
 
 def district_template(rows, prov_tmpl, national_template):
@@ -443,7 +469,8 @@ def process_country_districts(iso, units, by_prov, al1, al2, national_template,
             n_area += 1
 
     prov_tmpls = province_templates(iso)
-    out, stats = {}, {}
+    parent = province_weeks(iso)
+    out, stats, unplaced = {}, {}, []
     for unit in sorted(per_unit):
         d = per_unit[unit]
         direct, part_rows = demote_named_siblings(d["direct"], d["part"], containment)
@@ -470,14 +497,16 @@ def process_country_districts(iso, units, by_prov, al1, al2, national_template,
             continue
         prov = unit.split(SEP, 1)[0]
         tinfo, n_yrs = district_template(direct + rollups, prov_tmpls.get(prov), national_template)
-        series, _ = bpw.run_engine(iso, unit_rows, tinfo)
+        series, ediag = bpw.run_engine(iso, unit_rows, tinfo, curve=(parent.get(prov, {}), CURVE))
         for e in series.values():
             e["evidence"] = bpw.evidence_of(e, direct + zeros, rollups)
-            e["template"] = tinfo[1]
+            e["template"] = CURVE if e["method"] == "fourier_" + CURVE else tinfo[1]
+        unplaced += unplaced_rows(ediag, prov)
         out[unit] = series
         stats[unit] = {"direct_rows": len(direct), "part_rows": len(part_rows),
                        "template": tinfo[1], "template_years": n_yrs}
-    return out, stats, unalloc, {"area_zero_rows": n_area, "netted": n_net}
+    return out, stats, unalloc, {"area_zero_rows": n_area, "netted": n_net,
+                                 "unplaced": unplaced}
 
 
 def overlay_kenya_linelist(out, units):
@@ -567,7 +596,7 @@ def write_outputs(iso, out, units, unalloc, out_root):
                         "adm1_name": prov or "", "status": st, "reason": reason})
     # reconciliation against the province series (never used to rescale)
     prov_w = {}
-    p = DATA_DIR / iso / f"cholera_adm1_weekly_{iso}.csv"
+    p = bpw.series_path(out_root, iso, f"cholera_adm1_weekly_{iso}.csv")
     if p.exists():
         with open(p, newline="", encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
@@ -605,11 +634,12 @@ def main(argv=None):
     ap.add_argument("--max-spread-days", type=int, default=None,
                     help="exclude positive totals longer than this many days (default: spread all)")
     args = ap.parse_args(argv)
-    global MAX_SPREAD_DAYS
+    global MAX_SPREAD_DAYS, ADM1_ROOT
     MAX_SPREAD_DAYS = args.max_spread_days
     if args.as_of:
         btw.SERIES_END = date.fromisoformat(args.as_of)
     out_root = Path(args.out_dir) if args.out_dir else DATA_DIR
+    ADM1_ROOT = out_root   # province templates come from this run's province series
     ref = Path(args.ref_dir) if args.ref_dir else SUB_DIR
 
     country_map = btw.load_country_map()
@@ -624,7 +654,10 @@ def main(argv=None):
     row_overrides2 = load_row_overrides2(SUB_DIR / "adm2_row_overrides.csv")
     zero_excl = bpw.load_zero_exclusions(SUB_DIR / bpw.ZERO_EXCLUSIONS_CSV)
     targets = [i.upper() for i in args.iso] if args.iso else sorted(units)
-    targets = [i for i in targets if i in country_map and i not in EXCLUDE and i in units]
+    bad = [i for i in targets if i not in country_map or i not in units]
+    if bad:
+        raise SystemExit(f"no district build for {bad}: not a MOSAIC framework country, "
+                         f"or no districts in {ref / 'adm2_units.csv'}")
     print("Building national seasonal templates (fallback)...")
     templates = btw.build_all_templates(country_map)
 
@@ -638,13 +671,15 @@ def main(argv=None):
             if res:
                 out, msg = res
                 print(f"  KEN [LOCAL ONLY]: {msg}")
-        write_outputs(iso, out, units, unalloc, out_root)
+        write_outputs(iso, out, units, unalloc + diag["unplaced"], out_root)
         n_pos = sum(1 for s in out.values() for e in s.values() if e["sch"] and e["sch"] > 0)
         n_obs = sum(1 for s in out.values() for e in s.values()
                     if e["method"] == "observed" and e["sch"] and e["sch"] > 0)
         print(f"  {iso}: {len(out)}/{len(units[iso])} districts with data, {n_pos} positive "
               f"district-weeks ({n_obs} reported weekly); {len(unalloc)} rows unallocated; "
-              f"{diag['area_zero_rows']} area-wide zero rows")
+              f"{diag['area_zero_rows']} area-wide zero rows; "
+              f"{len(diag['unplaced'])} residuals unplaced "
+              f"({sum(u[0]['sch'] for u in diag['unplaced']):,.1f} cases)")
         rows_iso = []
         for unit in sorted(units[iso]):
             s = out.get(unit, {})

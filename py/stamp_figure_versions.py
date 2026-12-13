@@ -8,9 +8,11 @@ four hours old - the figures look as if they were never updated even though the
 published files are current.
 
 This appends `?v=<hash>` to every figure reference, where <hash> is a digest of
-the contents of every PNG under figures/dashboard/. Any changed figure changes
-every URL, so browsers refetch; an unchanged figure set leaves the HTML
-byte-identical, so a no-op rebuild produces no diff. Idempotent.
+the contents of the figures the dashboard shows (SHOWN: the coverage barplot
+and heatmaps, the per-country timelines and weekly series). Any changed figure
+changes every URL, so browsers refetch; an unchanged figure set leaves the HTML
+byte-identical, so a no-op rebuild produces no diff. Idempotent. Any other PNG
+in figures/dashboard/ is not on the page and does not change its URLs.
 
 Pilot-country figures (figures/pilot/{ISO}/, shown in the dashboard's separate
 "Pilot countries" section) carry their own stamp, a digest of figures/pilot/
@@ -29,6 +31,7 @@ Usage:
     python py/stamp_figure_versions.py [--check]
 """
 
+import argparse
 import hashlib
 import json
 import re
@@ -54,9 +57,14 @@ PILOT_FIG_REF = re.compile(r"(\.\./figures/pilot/[^\"'\s`?]+)(\?v=[0-9a-f]*)?")
 SUBNAT_REF = re.compile(r"(?<![\w./])(\./subnational/[\w.$/{}-]+)(\?v=[^\"'\s`)<>&#]*)?")
 
 
-def figure_version(fig_dir=FIG_DIR):
+# The dashboard's own figures, relative to figures/dashboard/.
+SHOWN = ("plots/*.png", "heatmaps/*.png", "timelines/*_dual_timeline.png",
+         "timeseries/cholera_timeseries_*.png")
+
+
+def figure_version(fig_dir=FIG_DIR, patterns=SHOWN):
     h = hashlib.sha256()
-    for p in sorted(fig_dir.rglob("*.png")):
+    for p in sorted({p for pat in patterns for p in fig_dir.glob(pat)}):
         h.update(p.relative_to(fig_dir).as_posix().encode())
         h.update(b"\0")
         h.update(p.read_bytes())
@@ -64,7 +72,7 @@ def figure_version(fig_dir=FIG_DIR):
 
 
 def pilot_figure_version():
-    return figure_version(PILOT_FIG_DIR)
+    return figure_version(PILOT_FIG_DIR, ("**/*.png",))
 
 
 def subnational_version(data_dir=SUBNAT_DIR):
@@ -115,8 +123,11 @@ def stale_refs(html, version, pilot_version=None, subnat_version=None):
     return out
 
 
-def main():
-    check_only = "--check" in sys.argv[1:]
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--check", action="store_true",
+                    help="report stale stamps (exit 1 if any) without writing")
+    check_only = ap.parse_args(argv).check
     html = DASHBOARD.read_text(encoding="utf-8")
     version, pversion, sversion = figure_version(), pilot_figure_version(), subnational_version()
     refs = FIG_REF.findall(html)

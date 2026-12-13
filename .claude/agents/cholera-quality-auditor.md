@@ -34,6 +34,12 @@ date logic, epidemiological bounds, location legality, confidence bands,
 duplicate detection, zero-row evidence labelling, and national/sub-national
 double-counting.
 
+WARN `zero_contradicted` lists zero rows that contain a positive count or a presence
+record: adjudicate each against the sources and cite the record in the canonical form
+(`contradicted by AI 3361`; see CLAUDE.md). WARN `presence_non_reporting` lists presence
+records that describe non-reporting: retract them with
+`python3 py/revise_observation.py $ISO --presence --delete --location L --tl D --tr D --agent 7 --reason "..."`.
+
 **Every ERROR must be resolved before you report done.** Resolve means fixed or
 explicitly justified in `search_report.txt` - not suppressed, and not fixed by
 deleting the row unless the row is genuinely unsupportable.
@@ -65,17 +71,18 @@ above 100% (it counted rows, not queries), or claimed rows it did not add.
 
 ## Step 3: measure the actual impact
 
+Recompute in a private folder. The shared files in `./reference/` belong to the
+runner, and other countries' agents read them while you work:
+
 ```bash
-python py/analyze_effective_gaps.py
+python py/analyze_effective_gaps.py --out-dir cache/{ISO}_gaps
+python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly --out-dir cache/{ISO}_gaps
 ```
 
 Then compare this country's row in
-`./reference/effective_surveillance_gaps_coverage.csv` against a baseline-only
-run to quantify what the AI layer contributed:
-
-```bash
-python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly
-```
+`cache/{ISO}_gaps/effective_surveillance_gaps_coverage.csv` against
+`cache/{ISO}_gaps/baselineonly_surveillance_gaps_coverage.csv` to quantify what
+the AI layer contributed.
 
 Report coverage before and after, gap periods closed, and `months_ai_only` - the
 count of country-months where the AI layer is the *only* source of information.
@@ -106,6 +113,6 @@ there are fewer, check that:
 - the period type was read correctly;
 - the row does not duplicate or contradict finer data.
 
-Retract a bad row with `py/revise_observation.py --delete`. To undo a whole run for this
+Retract a bad row with `python3 py/revise_observation.py $ISO --index N --agent 7 --delete --reason "..."`. To undo a whole run for this
 country only, use `python3 -I -B py/xref_harvest.py rollback --run <run> --iso $ISO --reason "..."`.
 Never use `--all`.

@@ -26,7 +26,7 @@
 **Output Format**: Enhanced cholera_data_ai.csv with AI discoveries using dual-reference indexing, separate from JHU/WHO baseline files  
 **Deliverables**: search_report.txt, enhanced metadata_ai.csv, enhanced cholera_data_ai.csv, individual search_log_agent_X.txt files
 **Progress Tracking**: dashboard/completion_checklist.csv (automatically updated from file system analysis)
-**Gap Analysis**: `py/analyze_effective_gaps.py` (all layers — use this for targeting); `py/analyze_baseline_gaps_optimized.py` (JHU/WHO only — use only to measure what AI added)
+**Gap Analysis**: `py/analyze_effective_gaps.py` (all layers — use this for targeting); the same script with `--layers JHU WHO --prefix baselineonly` (JHU/WHO only — use only to measure what AI added)
 
 ## PIPELINE TOOLING — USE THESE, DO NOT HAND-EDIT
 
@@ -38,10 +38,13 @@ and reversed dates.
 | Command | Purpose |
 |---|---|
 | `python py/add_observation.py register-source {ISO} ...` | Register a source; allocates the next metadata `Index` atomically, reuses on duplicate URL |
-| `python py/add_observation.py add {ISO} ...` | Add an observation. Writes `source` **from** metadata so the dual-reference pair cannot drift; computes CFR; rejects rule violations before they land |
+| `python py/add_observation.py add {ISO} ...` | Add an observation. Writes `source` **from** metadata so the dual-reference pair cannot drift; computes CFR; rejects rule violations before they land. Refuses `--sch 0`: a zero is written only by `add-zero` |
 | `python py/add_observation.py add-zero {ISO} ...` | Add a validated zero-transmission period with a mandatory evidence label and surveillance status |
+| `python py/add_observation.py add-presence {ISO} ...` | Record cholera confirmed present where the source gives no count (writes `cholera_presence_ai.csv`) |
+| `python py/revise_observation.py {ISO} --index N --agent N --reason "..." ...` | Correct, re-weight, annotate or retract (`--delete`) an existing row, or retract a presence record (`--presence --delete --location L --tl D --tr D`); re-checks the row with the writer's rules; `--agent` is required; never hand-edit |
+| `python3 -I -B py/reliefweb.py search --country {ISO} --query cholera` | Search ReliefWeb through its API (its web pages refuse WebFetch); `get <url>` reads one report |
 | `python py/validate_quality.py [ISO...]` | Run the full rule set as executable checks. Exits non-zero on any ERROR. **The completion gate.** |
-| `python py/repair_data_integrity.py --dry-run\|--apply` | Mechanically repair known defect classes; withholds anything needing judgement to `attribution_review.csv` |
+| `python py/repair_data_integrity.py --dry-run\|--apply [ISO...]` | Mechanically repair known defect classes (`--help` lists them); `--dry-run` prints exactly what `--apply` writes; tombstones every removed row; pilots only when named; withholds anything needing judgement to `attribution_review.csv` |
 | `python py/analyze_effective_gaps.py` | Gap analysis across JHU+WHO+AI — what actually still needs filling |
 | `python py/build_country_profiles.py` | Rebuild `reference/country_profiles.json` |
 | `python3 -I -B py/xref_harvest.py queue {ISO}` | Figures for {ISO} found in multi-country documents other countries collected (cross-country harvest queue; read-only) |
@@ -49,14 +52,14 @@ and reversed dates.
 | `python3 -I -B py/xref_harvest.py registry\|fetch\|aliases\|excerpt\|parse\|screen\|apply --all` | Cross-country harvest global sweep (between country runs; the tool locks itself - no `with_lock`). See skill `cross-country-source-harvesting` |
 
 **Reference data**:
-- `./reference/country_profiles.json` — per-country provinces (596 ADM1 units),
+- `./reference/country_profiles.json` — per-country provinces (608 ADM1 units),
   major cities, land neighbours, search languages, localized disease terms,
   health-ministry domains, cholera seasonality. **Use this instead of recalling
   country parameters from memory.**
 - `./reference/effective_surveillance_gaps_*.csv` — gaps remaining after all
   layers. Target these.
-- `./reference/baseline_surveillance_gaps_*.csv` — JHU/WHO only. These list gaps
-  the AI layer has already filled; targeting them wastes query budget.
+- `./reference/baselineonly_surveillance_gaps_*.csv` — JHU/WHO only. These list
+  gaps the AI layer has already filled; targeting them wastes query budget.
 - `./templates/template_search_protocol.txt` — the canonical search methodology.
 - `./reference/xref/` — cross-country harvest: `source_registry.csv` (multi-country
   documents and which countries cite them), `candidates_screened.csv` (every harvested
@@ -66,22 +69,15 @@ and reversed dates.
 **Auxiliary data files** (created by the repair tool, maintained by agents):
 - `./data/{ISO}/cholera_presence_ai.csv` — cholera confirmed present but no
   count available. Real evidence for gap classification; must NOT sit in
-  `cholera_data_ai.csv`, where the weekly builder would zero-fill it into a
-  false negative.
+  `cholera_data_ai.csv`, which holds only rows with a count. Write it with
+  `py/add_observation.py add-presence`; retract with
+  `py/revise_observation.py --presence --delete`.
 - `./data/{ISO}/attribution_review.csv` — rows whose citation could not be
   verified mechanically. Resolve against the source; do not relabel to silence.
 
 ## Orchestrator-Based Workflow Architecture
 
-**NEW WORKFLOW EXECUTION MODEL**: The system now uses a **workflow orchestrator** pattern for systematic country-specific data enhancement.
-
-**ORCHESTRATOR DASHBOARD MANAGEMENT**: The workflow orchestrator (Agent 0) handles all dashboard updates automatically. Individual agents (1-7) focus solely on data collection without dashboard update responsibilities.
-
-### Country-Specific Orchestrator Files
-
-**Location**: `./data/{ISO_CODE}`
-**Purpose**: Pre-configured, country-specific instructions for complete 7-agent workflow execution
-**Generation**: Use `python py/generate_country_prompt.py {ISO_CODE}` to create the prompt file that initiates the workflow-orchestrator
+**EXECUTION MODEL**: The runner, `run_all_countries.sh`, starts one headless Claude Code process per country (`claude -p {ISO} --agent workflow-orchestrator`). The workflow orchestrator (Agent 0) deploys the seven agents in order. The runner owns everything around them: preflight checks, refreshing the shared gap files, the run manifest, retries, dashboard rebuilds and publishing. Individual agents (1-7) focus solely on data collection.
 
 ### Specialized Subagent Architecture
 
@@ -97,45 +93,27 @@ and reversed dates.
 
 ### Workflow Execution Protocol
 
-Use orchestrator files with the `Agent` tool for country-specific workflow execution.
+Run countries through the runner, one process per country. Never run several
+countries inside one Claude session. The commands and flags, including how to
+start a new cycle, are in `README.md` ("Running the pipeline"):
 
-#### Step 1: Generate/Load Prompt File
 ```bash
-# Generate country-specific prompt (if not exists)
-python py/generate_country_prompt.py {ISO_CODE}
-
-# Example: Generate for Ethiopia
-python py/generate_country_prompt.py ETH
+bash run_all_countries.sh --dry-run            # show the queue
+bash run_all_countries.sh --only ETH --force   # re-run one country
 ```
 
-#### Step 2: Execute Orchestrator-Based Workflow
-```python
-# The prompt file contains a Task command to initiate the workflow-orchestrator
-# Example content of prompt_AGO.txt:
-Agent(description="Angola cholera workflow", prompt="AGO", subagent_type="workflow-orchestrator")
-# Note: the subagent tool is named `Agent` in current Claude Code. Older
-# revisions of this file called it `Task()`; that name no longer resolves.
+The workflow-orchestrator then deploys Agents 1-7, listed above, in order.
 
-# The workflow-orchestrator then manages all 7 agents automatically:
-# - Agent 1: Baseline Collection (cholera-baseline-collector)
-# - Agent 2: Geographic Expansion (geographic-expansion-specialist)
-# - Agent 3: Zero-Transmission Validation (zero-transmission-validator)
-# - Agent 4: Obscure Source Exploration (obscure-source-explorer)
-# - Agent 5: Cross-Reference Integration (cross-reference-integrator)
-# - Agent 6: Gap Context Investigation (gap-context-investigator)
-# - Agent 7: Quality Audit (cholera-quality-auditor)
-```
-
-#### Step 3: Monitor Progress
-The dashboard is automatically updated at workflow initialization and final completion only. Individual agents do not need to update the dashboard.
+**Monitoring**: the runner records each country in its run manifest and log, and
+rebuilds the dashboard after each country finishes.
 
 ## Dashboard Management
 
 ### **AUTOMATED DASHBOARD SYSTEM** (Agents: READ-ONLY Awareness)
 
-Dashboard updates now occur only at workflow initialization and completion.
+The runner rebuilds the dashboard after each country finishes. Agents and the orchestrator never run the rebuild.
 
-**Automated Update System**:
+**Rebuild command (runner and owner only)**:
 ```bash
 # Unified dashboard update (completion checklist + timeline plots + embedded data)
 bash update_dashboard.sh
@@ -150,20 +128,21 @@ bash update_dashboard.sh
 - Document all work in proper file formats
 
 **❌ DO NOT MANUALLY UPDATE DASHBOARD:**
-Only orchestrator does this at initialization and completion.
+Only the runner rebuilds it, after each country finishes.
 
 
 ## MANDATORY GAP-TARGETED SEARCH PROTOCOL
 
 **Note on search protocol sections**: This document contains three search protocol sections (Gap-Targeted Protocol, Ultra Deep Search Methodology, and Three-Phase Search Protocol in the Batch Processing section). These are complementary, not competing — they describe the same workflow from different angles. **Priority order**: (1) Always load gap files and target identified gaps first. (2) Apply ultra-deep multi-source coverage within each batch. (3) Follow the three-phase structure across the agent's full search run.
 
-**CRITICAL**: Before beginning any search, agents MUST regenerate and consult the EFFECTIVE surveillance gap analysis files, which account for data already collected across JHU + WHO + AI.
+**CRITICAL**: Before beginning any search, agents MUST consult the EFFECTIVE surveillance gap analysis files, which account for data already collected across JHU + WHO + AI. The runner refreshes them before each country starts.
 
 ### Pre-Search Requirements (MANDATORY)
 
-1. **Refresh and load the EFFECTIVE gap analysis**: run `python py/analyze_effective_gaps.py`
-   first. It computes gaps across JHU + WHO + AI, so it reflects what is still
-   genuinely missing. The `baseline_*` files describe JHU/WHO only and will send
+1. **Load the EFFECTIVE gap analysis**: the runner refreshes it with
+   `python py/analyze_effective_gaps.py` before each country starts. Do not
+   regenerate the shared files yourself: countries run in parallel. It computes
+   gaps across JHU + WHO + AI, so it reflects what is still genuinely missing. The `baseline_*` files describe JHU/WHO only and will send
    agents to re-search gaps the AI layer already closed.
 2. **All Agents Must Load**:
    - `./reference/effective_surveillance_gaps_detailed.csv` - Consolidated gap periods with exact dates and era classification
@@ -205,7 +184,9 @@ Only orchestrator does this at initialization and completion.
 
 ### Reference File Usage Protocol
 
-Regenerate first: `python py/analyze_effective_gaps.py`
+The runner regenerates these files before each country starts. Do not regenerate
+the shared files yourself; for a private recompute, write to your own folder:
+`python py/analyze_effective_gaps.py --out-dir cache/{ISO}_gaps`.
 
 **effective_surveillance_gaps_detailed.csv** — the primary targeting file:
 - Columns: `country, iso_code, gap_start, gap_end, days, months, years, era`
@@ -238,7 +219,7 @@ Regenerate first: `python py/analyze_effective_gaps.py`
   than a real surveillance report. Compare it against
   `latest_positive_observation` before judging how current a country is.
 
-**baseline_surveillance_gaps_*.csv** (JHU/WHO only) — do NOT use these for
+**baselineonly_surveillance_gaps_*.csv** (JHU/WHO only) — do NOT use these for
 targeting; they list gaps the AI layer has already filled. Their sole legitimate
 use is Agent 7 measuring how much the AI layer added.
 ### Gap Validation Requirements
@@ -667,9 +648,19 @@ means nobody was looking, which is missing data, not absence of disease.
 `py/build_weekly_timeseries.py` renders any non-documented zero as sCh=0, so a
 Surveillance_Gap row would assert "no cholera" for a period with no surveillance
 at all. `py/add_observation.py add-zero` rejects it. Record such periods in
-`./data/{ISO}/cholera_presence_ai.csv` and in the search log, and leave the
-period genuinely empty.
+the search log only, and leave the period genuinely empty:
+`./data/{ISO}/cholera_presence_ai.csv` is only for cholera confirmed present.
 ```
+
+**A zero row must not contain a positive count.** `py/validate_quality.py` warns
+(`zero_contradicted`) when a zero row's window fully contains a positive count in
+the JHU, WHO or AI layer, or a presence record, at the same or a nested location.
+Adjudicate against the sources: trim or split the zero window, or retract it with
+`py/revise_observation.py`. If the zero stands, cite each contradicting record in
+its `processing_notes` (`--append-note`) in this form, followed by the reason:
+`contradicted by AI 3361`, `contradicted by JHU 37, 38`, `contradicted by WHO 183`,
+`contradicted by PRESENCE 2008-01-01..2008-12-31`. Free-text adjudications are not
+recognised.
 
 ### Mandatory Zero-Transmission Entry Triggers
 
@@ -892,7 +883,7 @@ Zero-transmission entries require the same validation rigor as outbreak data - a
 
 **CRITICAL**: This section defines the authoritative search methodology. Searches must be organized into logical batches of exactly 20 queries covering diverse sources and time periods. Stopping criteria are evaluated after each batch.
 
-**Execution model**: Queries within a batch execute sequentially (one WebSearch at a time); stopping criteria are evaluated between batches, not within them. The term "parallel" in earlier sections means organizing queries into coordinated batches, not simultaneous execution.
+**Execution model**: Queries within a batch execute sequentially (one WebSearch at a time); stopping criteria are evaluated between batches, not within them. The term "parallel" anywhere in this document means organizing queries into coordinated batches, not simultaneous execution.
 
 ### Batch Processing Requirements
 
@@ -1269,7 +1260,7 @@ The Angola pilot successfully demonstrated this ULTRA-thorough methodology:
 ### Scaling Requirements for Future Countries
 
 #### **Updated Search Requirements (Using Parallel Methodology)**
-- **PARALLEL EXECUTION MANDATORY**: All queries must use batch processing (20 parallel queries per batch)
+- **BATCH EXECUTION MANDATORY**: All queries must use batch processing (20 queries per batch)
 - **Minimum Performance Standards**: Agent 1-6 execute >=3 batches minimum, then continue until 3 consecutive batches <5% data observation yield OR 12 total batches maximum
 - **Systematic Coverage Required**: Agent 1 works the highest-priority tiers of reference/priority_sources.txt within its 240-query ceiling
 - **Multi-language Parallel Batches**: Execute simultaneous searches in English, Portuguese, French, Arabic, and local languages
@@ -1403,9 +1394,7 @@ Where "Successful Queries" are those that produce:
 - Novel cholera case/death counts with dates → cholera_data_ai.csv
 - New geographic breakdowns (provincial/district level) → cholera_data_ai.csv
 - Historical outbreak periods previously undocumented → cholera_data_ai.csv
-- Surveillance system capacity data → cholera_data_ai.csv
 - Cross-border transmission evidence → cholera_data_ai.csv
-- Vaccination campaign effectiveness data → cholera_data_ai.csv
 ```
 
 #### **Quality Exception Protocol**
@@ -1446,18 +1435,17 @@ All agents MUST create and maintain individual search logs:
 
 **Agent 1 Special Initialization**:
 ```bash
-echo "=== AGENT 1 INITIALIZATION ===" > ./data/{ISO_CODE}/search_log_agent_1.txt
+echo "=== AGENT 1 INITIALIZATION ===" >> ./data/{ISO_CODE}/search_log_agent_1.txt
 echo "Country: {COUNTRY_NAME} ({ISO_CODE})" >> ./data/{ISO_CODE}/search_log_agent_1.txt  
 echo "Start Time: $(date '+%Y-%m-%d %H:%M:%S')" >> ./data/{ISO_CODE}/search_log_agent_1.txt
 echo "Agent 1 Status: INITIALIZED" >> ./data/{ISO_CODE}/search_log_agent_1.txt
 echo "" >> ./data/{ISO_CODE}/search_log_agent_1.txt
 ```
-Note: Agent 1 initialization triggers workflow orchestrator dashboard update to mark country as "PENDING"
 
 #### Gap Analysis File Loading (Agents 1-6)
 All data collection agents (1-6) MUST load the EFFECTIVE gap analysis file:
 - **File**: `./reference/effective_surveillance_gaps_detailed.csv`
-  (regenerate first with `python py/analyze_effective_gaps.py`)
+  (refreshed by the runner before each country starts; do not regenerate it)
 - **Purpose**: Target the gaps that actually remain across JHU + WHO + AI.
   The `baseline_*` files describe JHU/WHO only and list gaps the AI layer has
   already filled; targeting those wastes query budget.
@@ -1488,8 +1476,8 @@ All data collection agents use identical stopping criteria:
 - **Special Requirement**: MANDATORY documentation of ALL validated absence periods as data observations in cholera_data_ai.csv
 
 #### Agent 4 - Obscure Source Explorer
-- **Primary Focus**: Historical gaps (>5 years old or ≥3 years duration)
-- **Coverage Strategy**: Target gaps ending before 2018 or with duration ≥1095 days
+- **Primary Focus**: Historical gaps (`era` = historical, ending before 2000) and long gaps (≥3 years)
+- **Coverage Strategy**: Target gaps with `era` = historical or duration ≥1095 days
 
 #### Agent 5 - Cross-Reference Integrator
 - **Primary Focus**: Exhaustive source permutation across all gaps
@@ -1510,22 +1498,13 @@ All agents produce standardized outputs in `./data/{ISO_CODE}/`:
 - `cholera_data_ai.csv` - Enhanced surveillance data (Agents 1-6)
 - `metadata_ai.csv` - Source documentation (Agents 1-6)
 - `search_report.txt` - Summary report (Agent 7 only)
-- `workflow_orchestrator_{ISO_CODE}.txt` - Orchestrator configuration file
 
 ## UNIFIED DASHBOARD UPDATE SYSTEM
 
-**SINGLE UPDATE COMMAND**: All agents should use the unified dashboard update system to refresh all dashboard data simultaneously.
+**SINGLE UPDATE COMMAND, RUN BY THE RUNNER ONLY**: `run_all_countries.sh` runs it after each country finishes. Agents and the orchestrator never run it: it rebuilds all 40 weekly series and every figure, so with countries running in parallel two rebuilds would collide on each other's output (and, when publishing, on `.git/index.lock`).
 
-### **RECOMMENDED UPDATE COMMANDS**
-
-**Option 1: Shell Script (Simplest)**
 ```bash
-bash update_dashboard.sh
-```
-
-**Option 2: Python Script (Direct)**
-```bash
-python py/update_dashboard_data.py
+bash update_dashboard.sh   # runner or owner only
 ```
 
 **What Gets Updated**:
@@ -1535,37 +1514,12 @@ python py/update_dashboard_data.py
 - ✅ **Dashboard HTML**: All embedded CSV data refreshed automatically
 - ✅ **All figures rebuilt every run** (barplot, heatmaps, weekly timeseries, dual timelines) and their URLs cache-busted with a content-hash `?v=` stamp (`py/stamp_figure_versions.py`); `py/validate_dashboard.py` fails if any stamp is stale. The runner and heartbeat call this same script — there is no lighter refresh path.
 
-### **AGENT INITIALIZATION PROTOCOL**
-
-**CRITICAL**: The workflow orchestrator automatically runs the dashboard update command after Agent 1 creates its first search log to mark the country as "PENDING":
-
-**Step 1: Create Initial Log File**
-See Agent Operations Framework section for Agent 1 initialization protocol.
-
-**Step 2: Begin Search Protocol**
-Proceed with systematic search methodology. The workflow orchestrator handles the dashboard update automatically.
-
-### **DASHBOARD UPDATE SCHEDULE (MEMORY-OPTIMIZED)**
-
-**Dashboard updates occur at only TWO points to reduce memory usage**:
-1. **Workflow Initialization**: Automatically after Agent 1 creates its first log file (marks country as "PENDING")
-2. **Workflow Completion**: Automatically after Agent 7 completes quality audit (marks country as "COMPLETED")
-
-**CRITICAL CHANGE**: Individual agents (1-7) do NOT update the dashboard during execution. This reduces memory usage by approximately 75% (from ~2.4GB to ~0.6GB for dashboard operations).
-
 **Benefits of Unified System**:
 - **Single Command**: No need to run multiple scripts
 - **Complete Synchronization**: All dashboard elements updated together
 - **Real-Time Accuracy**: Reflects actual file system state
 - **Timeline Integration**: Plots and data perfectly synchronized
 - **No Manual Errors**: Automated CSV embedding prevents version mismatches
-
-**Benefits of Initialization Protocol**:
-- **Immediate Visibility**: Dashboard shows "PENDING" status within seconds
-- **Progress Tracking**: Stakeholders know work has begun
-- **Time Tracking**: Precise start timestamps for performance metrics  
-- **Quality Assurance**: Ensures proper file structure from the beginning
-- **Error Prevention**: Creates necessary directory structure early
 
 **Performance Monitoring**:
 - Track yield trends across all continuing agents
@@ -1589,7 +1543,7 @@ This enhanced protocol ensures systematic, thorough data collection while preven
 
 ### FAILURE CONDITIONS (WORK WILL BE REJECTED IF:)
 
-- **Sequential query execution detected** (parallel requirement violated)
+- **Queries not organized into 20-query batches** (batch requirement violated)
 - **Query performance below minimum standards** (<50% of required rate for >10 minutes)
 - Search methodology is incomplete or unsystematic
 - **Priority sources not systematically covered** (missing TIER coverage)
@@ -1625,13 +1579,19 @@ Write a `workflow_state.json` to `./data/{ISO_CODE}/` capturing:
   "agent": 1,
   "iso_code": "ETH",
   "batches_completed": 7,
-  "batch_yields": [0.25, 0.15, 0.08, 0.04, 0.03, 0.02, 0.01],
+  "batch_yields": [25, 15, 8, 4, 3, 2, 1],
   "stopping_criteria_met": true,
   "reason_stopped": "3 consecutive batches below 5% yield",
   "rows_added": 34,
   "sources_discovered": 22
 }
 ```
+
+`batch_yields` are percentages (0-100), as in the search protocol. Write the
+file with `py/workflow_state.py` (`write_agent_state`). In a run cycle
+(`MOSAIC_RUN_CYCLE`, set by the runner) each entry carries `cycle_id`; a file
+from an earlier cycle is kept as `workflow_state_pre_<cycle>.json` and the live
+file starts empty.
 
 **MANDATORY TRIGGERS:**
 □ Agent completion — write state before handing off to next agent
@@ -1659,14 +1619,14 @@ Write a `workflow_state.json` to `./data/{ISO_CODE}/` capturing:
 
 **MANDATORY AGENT 7 BASELINE GAP ASSESSMENT**: Every country completion must include comprehensive quantitative gap-filling impact analysis using the baseline gap analysis system:
 
-1. **Load Baseline Gap Files**: Use all three baseline gap files to assess coverage improvement
+1. **Baseline-only Gap Run**: compute JHU/WHO-only gaps in a private folder (`python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly --out-dir cache/{ISO}_gaps`) and compare them with the effective files to assess coverage improvement
 2. **Calculate Gap-Filling Success Rate**: Document how many gap periods were successfully filled or validated
 3. **Coverage Enhancement**: Calculate improvement in percent_coverage from baseline analysis
 4. **Temporal Distribution**: Document which years and periods were successfully addressed
 5. **Geographic Coverage**: Document improvements by administrative level
 6. **Remaining Gaps**: Identify unfilled gap periods requiring future attention
 7. **Cross-Agent Performance**: Evaluate which agent types were most effective
-8. **Enhanced Surveillance Timeline**: Generate before/after timeline showing gap-filling impact
+8. **Timeline**: describe the before/after change in words; the runner's dashboard rebuild redraws the timelines
 
 ---
 

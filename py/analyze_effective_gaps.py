@@ -2,15 +2,16 @@
 """
 Effective surveillance gap analysis across ALL data layers (JHU + WHO + AI).
 
-Why this exists alongside py/analyze_baseline_gaps_optimized.py
----------------------------------------------------------------
-The baseline analyser reads only cholera_data_jhu.csv and cholera_data_who.csv.
-That is the right input for measuring what the AI layer *added*, but it is the
-wrong input for deciding where to search next: it reports gaps the AI layer has
-already filled, so a re-run spends its query budget re-discovering known data.
-This module computes the gaps that actually remain.
+Why all layers
+--------------
+JHU and WHO alone (--layers JHU WHO --prefix baselineonly) are the right input
+for measuring what the AI layer *added*, but the wrong input for deciding where
+to search next: they report gaps the AI layer has already filled, so a re-run
+would spend its query budget re-discovering known data. The default run computes
+the gaps that actually remain.
 
-It also fixes two defects in the baseline analyser's coverage maths:
+It replaced an older baseline analyser (removed) and fixed two defects in its
+coverage maths:
 
   1. Day counting used ``max(existing, days_covered)`` per month, so two
      10-day observations covering different halves of a month recorded 10
@@ -29,17 +30,20 @@ Outputs (written to ./reference/):
 
 Usage:
     python py/analyze_effective_gaps.py
-    python py/analyze_effective_gaps.py --layers JHU WHO        # baseline only
+    python py/analyze_effective_gaps.py --layers JHU WHO --prefix baselineonly
+                                                    # baseline only (JHU + WHO)
     python py/analyze_effective_gaps.py --min-gap-days 30
 """
 
 import argparse
 import calendar
+import contextlib
 import csv
 import os
 import json
 import re
 import sys
+import tempfile
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -245,20 +249,51 @@ def analyse(iso, name, layers, end_date, min_gap_days):
     return detailed, annual, coverage, recency
 
 
-def write_csv(path, rows, fields):
-    # Write through a temp file and rename. Agents read these files while this
-    # runs, and with countries running in parallel a reader that opens a gap
-    # file mid-write gets a truncated one and silently targets the wrong gaps.
-    # os.replace is atomic within a filesystem, so a reader sees either the old
-    # file or the new one, never a half-written one.
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
-    os.replace(tmp, path)
-    shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-    print(f"  {shown}  ({len(rows)} rows)")
+def stage_csv(path, rows, fields):
+    """Write rows to a temp file beside `path`, unique to this process; return its path.
+
+    Agents read these files while this runs, and with countries running in
+    parallel a reader that opens a gap file mid-write would get a truncated one
+    and silently target the wrong gaps; hence temp file + rename. The temp name
+    used to be fixed (<file>.tmp), so two concurrent runs - the runner's
+    post-country refresh and an agent regenerating the files, say - wrote into
+    the same temp file and one crashed on the other's rename (FileNotFoundError)
+    or renamed a mix of both into place. mkstemp gives every process its own.
+    """
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fields)
+            w.writeheader()
+            w.writerows(rows)
+        # mkstemp creates the file 0600; give it the mode a plain open() would.
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    return tmp
+
+
+def publish_staged(staged):
+    """os.replace each staged file into place, one after another.
+
+    os.replace is atomic within a filesystem, so a reader sees the old file or
+    the new one, never a half-written one. Every file of the set is written
+    before the first is replaced, so the window in which a reader could see
+    files from two different runs is a handful of renames long.
+    """
+    try:
+        for tmp, path, n in staged:
+            os.replace(tmp, path)
+            shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+            print(f"  {shown}  ({n} rows)")
+    finally:
+        for tmp, _, _ in staged:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
 
 
 def write_set(isos, out, args, end_date):
@@ -271,14 +306,25 @@ def write_set(isos, out, args, end_date):
         all_annual += a
         all_cov.append(c)
         all_rec.append(r)
-    write_csv(out / f"{args.prefix}_surveillance_gaps_detailed.csv", all_detailed,
-              ["country", "iso_code", "gap_start", "gap_end", "days", "months", "years", "era"])
-    write_csv(out / f"{args.prefix}_surveillance_gaps_annual.csv", all_annual,
-              ["country", "iso_code", "gap_year", "months_missing", "months_in_year"])
-    write_csv(out / f"{args.prefix}_surveillance_gaps_coverage.csv", all_cov,
-              list(all_cov[0]))
-    write_csv(out / f"{args.prefix}_surveillance_recency.csv",
-              sorted(all_rec, key=lambda r: r["latest_observation"]), list(all_rec[0]))
+    outputs = [
+        (out / f"{args.prefix}_surveillance_gaps_detailed.csv", all_detailed,
+         ["country", "iso_code", "gap_start", "gap_end", "days", "months", "years", "era"]),
+        (out / f"{args.prefix}_surveillance_gaps_annual.csv", all_annual,
+         ["country", "iso_code", "gap_year", "months_missing", "months_in_year"]),
+        (out / f"{args.prefix}_surveillance_gaps_coverage.csv", all_cov, list(all_cov[0])),
+        (out / f"{args.prefix}_surveillance_recency.csv",
+         sorted(all_rec, key=lambda r: r["latest_observation"]), list(all_rec[0])),
+    ]
+    staged = []
+    try:
+        for path, rows, fields in outputs:
+            staged.append((stage_csv(path, rows, fields), path, len(rows)))
+    except BaseException:
+        for tmp, _, _ in staged:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        raise
+    publish_staged(staged)
     return all_detailed, all_cov, all_rec
 
 
@@ -295,7 +341,16 @@ def main():
     ap.add_argument("--out-dir", metavar="DIR",
                     help="write the gap files here instead of reference/ "
                          "(used by py/regression_snapshot.py)")
+    ap.add_argument("--no-pilots", action="store_true",
+                    help="write the 40 MOSAIC countries only, not {out}/pilot/")
     args = ap.parse_args()
+    # reference/effective_* are the all-layer files every agent targets from; a
+    # partial-layer run under that name would silently replace them.
+    if not args.out_dir and args.prefix == "effective" and \
+            sorted(args.layers) != ["AI", "JHU", "WHO"]:
+        ap.error("--layers without all of JHU WHO AI would overwrite the shared "
+                 "reference/effective_* files: add --prefix (e.g. --prefix "
+                 "baselineonly) or --out-dir")
     out = Path(args.out_dir) if args.out_dir else REF
     out.mkdir(parents=True, exist_ok=True)
 
@@ -314,7 +369,7 @@ def main():
     print(f"Effective gap analysis | layers={'+'.join(args.layers)} | "
           f"horizon={end_date} | min gap={args.min_gap_days}d\n")
     all_detailed, all_cov, all_rec = write_set(mosaic, out, args, end_date)
-    if pilots:
+    if pilots and not args.no_pilots:
         print(f"\n  pilot countries ({' '.join(pilots)}):")
         write_set(pilots, out / "pilot", args, end_date)
 
