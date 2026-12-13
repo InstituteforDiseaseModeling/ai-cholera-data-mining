@@ -106,6 +106,12 @@ decade-long absence, entered as a single row spanning that decade, is worth more
 than ten annual rows inferred separately. CLAUDE.md allows one row per year or
 one row per period; when the source documents a span, enter one row for it.
 
+Before writing a zero row, check that no JHU, WHO or AI row with a positive count, and
+no presence record, falls inside its window at the same or a nested location. If one
+does, trim or split the window; if the zero still stands, cite each record in its notes
+(`contradicted by AI 3361`, `contradicted by PRESENCE TL..TR`) with the reason.
+`py/validate_quality.py` warns `zero_contradicted` on any it finds uncited.
+
 Multi-year zero rows are expected and are not flagged by the validator. Multi-year
 rows carrying *counts* are a different thing and get capped at confidence 0.7.
 

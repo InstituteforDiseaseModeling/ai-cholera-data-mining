@@ -229,7 +229,7 @@ FILES:
     any other country's directory.
 
 FINISH: run `python3 py/validate_quality.py {iso}` and fix any ERROR on your own rows (via
-py/revise_observation.py). End the log with a summary: batches run and yield per batch, rows
+py/revise_observation.py --agent recency). End the log with a summary: batches run and yield per batch, rows
 added (Index numbers), sources registered, which parts of the window are now covered, which
 remain empty and why (not yet published / no surveillance / quiet). The LAST line of the log
 must be exactly:
@@ -263,8 +263,8 @@ For EVERY tagged row (or all of them if there are many - no sampling below 30 ro
   4. Zero rows: explicit evidence of absence with surveillance operating; Documented_Absence
      only when the source states it. A zero inferred from silence must be retracted.
   5. Confidence weight matches the source tier.
-Retract or correct with `py/revise_observation.py` (never hand-edit the CSVs); always give
---reason, and prefix it with "[RECENCY-{tag} AUDIT]".
+Retract or correct with `py/revise_observation.py --agent recency-audit` (never hand-edit the
+CSVs); always give --reason, and prefix it with "[RECENCY-{tag} AUDIT]".
 
 Then run `python3 py/validate_quality.py {iso}`; it must exit 0.
 
@@ -362,7 +362,7 @@ and its attachment) and confirm the quote, numbers, period type and dates; check
 neither a WHO dashboard week in ./data/{iso}/cholera_data_who.csv nor another AI row (including
 the main pass's [RECENCY-{tag}] rows); check deaths <= sCh, CFR, curve continuity, national vs
 ADM1 roles, zero-row evidence, and confidence vs source tier. Correct or retract with
-py/revise_observation.py, --reason prefixed "[RECENCY-{tag}-RW AUDIT]". Never hand-edit CSVs.
+py/revise_observation.py --agent rw-audit, --reason prefixed "[RECENCY-{tag}-RW AUDIT]". Never hand-edit CSVs.
 Then `python3 py/validate_quality.py {iso}` must exit 0.
 
 FILES: log to ./data/{iso}/search_log_recency_{tag}_rwaudit.txt (create, or append if resuming).

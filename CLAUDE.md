@@ -38,13 +38,13 @@ and reversed dates.
 | Command | Purpose |
 |---|---|
 | `python py/add_observation.py register-source {ISO} ...` | Register a source; allocates the next metadata `Index` atomically, reuses on duplicate URL |
-| `python py/add_observation.py add {ISO} ...` | Add an observation. Writes `source` **from** metadata so the dual-reference pair cannot drift; computes CFR; rejects rule violations before they land |
+| `python py/add_observation.py add {ISO} ...` | Add an observation. Writes `source` **from** metadata so the dual-reference pair cannot drift; computes CFR; rejects rule violations before they land. Refuses `--sch 0`: a zero is written only by `add-zero` |
 | `python py/add_observation.py add-zero {ISO} ...` | Add a validated zero-transmission period with a mandatory evidence label and surveillance status |
 | `python py/add_observation.py add-presence {ISO} ...` | Record cholera confirmed present where the source gives no count (writes `cholera_presence_ai.csv`) |
-| `python py/revise_observation.py {ISO} --index N --agent N --reason "..." ...` | Correct, re-weight, annotate or retract (`--delete`) an existing row; never hand-edit |
+| `python py/revise_observation.py {ISO} --index N --agent N --reason "..." ...` | Correct, re-weight, annotate or retract (`--delete`) an existing row, or retract a presence record (`--presence --delete --location L --tl D --tr D`); re-checks the row with the writer's rules; `--agent` is required; never hand-edit |
 | `python3 -I -B py/reliefweb.py search --country {ISO} --query cholera` | Search ReliefWeb through its API (its web pages refuse WebFetch); `get <url>` reads one report |
 | `python py/validate_quality.py [ISO...]` | Run the full rule set as executable checks. Exits non-zero on any ERROR. **The completion gate.** |
-| `python py/repair_data_integrity.py --dry-run\|--apply` | Mechanically repair known defect classes; withholds anything needing judgement to `attribution_review.csv` |
+| `python py/repair_data_integrity.py --dry-run\|--apply [ISO...]` | Mechanically repair known defect classes (`--help` lists them); `--dry-run` prints exactly what `--apply` writes; tombstones every removed row; pilots only when named; withholds anything needing judgement to `attribution_review.csv` |
 | `python py/analyze_effective_gaps.py` | Gap analysis across JHU+WHO+AI — what actually still needs filling |
 | `python py/build_country_profiles.py` | Rebuild `reference/country_profiles.json` |
 | `python3 -I -B py/xref_harvest.py queue {ISO}` | Figures for {ISO} found in multi-country documents other countries collected (cross-country harvest queue; read-only) |
@@ -70,7 +70,8 @@ and reversed dates.
 - `./data/{ISO}/cholera_presence_ai.csv` — cholera confirmed present but no
   count available. Real evidence for gap classification; must NOT sit in
   `cholera_data_ai.csv`, which holds only rows with a count. Write it with
-  `py/add_observation.py add-presence`.
+  `py/add_observation.py add-presence`; retract with
+  `py/revise_observation.py --presence --delete`.
 - `./data/{ISO}/attribution_review.csv` — rows whose citation could not be
   verified mechanically. Resolve against the source; do not relabel to silence.
 
@@ -650,6 +651,16 @@ at all. `py/add_observation.py add-zero` rejects it. Record such periods in
 the search log only, and leave the period genuinely empty:
 `./data/{ISO}/cholera_presence_ai.csv` is only for cholera confirmed present.
 ```
+
+**A zero row must not contain a positive count.** `py/validate_quality.py` warns
+(`zero_contradicted`) when a zero row's window fully contains a positive count in
+the JHU, WHO or AI layer, or a presence record, at the same or a nested location.
+Adjudicate against the sources: trim or split the zero window, or retract it with
+`py/revise_observation.py`. If the zero stands, cite each contradicting record in
+its `processing_notes` (`--append-note`) in this form, followed by the reason:
+`contradicted by AI 3361`, `contradicted by JHU 37, 38`, `contradicted by WHO 183`,
+`contradicted by PRESENCE 2008-01-01..2008-12-31`. Free-text adjudications are not
+recognised.
 
 ### Mandatory Zero-Transmission Entry Triggers
 
