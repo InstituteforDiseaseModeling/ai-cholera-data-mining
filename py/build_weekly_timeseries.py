@@ -378,12 +378,18 @@ def load_national_rows(iso, src, data_dir):
             elif "inferred_absence"   in note: evidence = "inferred"
             elif "surveillance_gap"   in note: evidence = "gap"
             else:                              evidence = "none"
+            # JHU's flags, from the converter's own "Primary: X, Phantom: Y"
+            # marker. An AI note quoting a JHU row's flags must not set them
+            # (7 AI notes say "Phantom: True"; BWA #81 lost its documented zeros).
+            jhu = re.search(r"primary: (true|false), phantom: (true|false)", note) \
+                if src.startswith("jhu") else None
             raw_cch = (row.get("cCh", "") or "").strip()
             try:    cch = float(raw_cch) if raw_cch else None
             except: cch = None
             rows.append({"tl": tl, "tr": tr, "sch": sch, "has_count": has_count,
                          "evidence": evidence, "deaths": deaths, "conf": conf,
-                         "primary": "primary: false" not in note,
+                         "primary": not (jhu and jhu.group(1) == "false"),
+                         "phantom": bool(jhu) and jhu.group(2) == "true",
                          # Used only by the pilot path (process_country_typed):
                          "cch": cch, "deaths_raw": deaths_raw,
                          "src_name": (row.get("source", "") or "").strip(),
@@ -432,6 +438,17 @@ def jhu_nonprimary_duplicate(r, jhu_primary):
         if r["span"] > 7 or (p_span <= 2 * span and span <= 2 * p_span):
             return True
     return False
+
+
+def jhu_phantom_zero(r):
+    """
+    A JHU "Phantom: True" zero: the country was missing from a WHO annual
+    report, which is not a reported zero (convert_jhu_to_workflow.py notes it
+    "zero not verified"). Never a zero week at any level; positive phantom rows
+    are kept. 282 national rows; ERI 2016, ETH 2011 and SLE Nov-Dec 2011 zero
+    weeks contradicted presence evidence.
+    """
+    return r["phantom"] and r["sch"] == 0
 
 
 def tier1_zero(r):
@@ -653,6 +670,9 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
     n_before = len(rows)
     rows = [r for r in rows if not jhu_nonprimary_duplicate(r, jhu_primary)]
     diag["jhu_nonprimary_dropped"] = n_before - len(rows)
+    n_before = len(rows)
+    rows = [r for r in rows if not jhu_phantom_zero(r)]
+    diag["phantom_zero_dropped"] = n_before - len(rows)
 
     def entry(key, sch, deaths, source, conf, method, origin=None, chain=None):
         # _origin = the [TL, TR] span of the row that filled this week; Tier 2

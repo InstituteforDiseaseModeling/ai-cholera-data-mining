@@ -214,3 +214,21 @@ def test_partial_week_zeros_do_not_make_a_zero_week(b):
     assert (2019, 10) not in s
     assert s[(2019, 11)]["sch"] == 3
     assert (s[(2019, 12)]["method"], s[(2019, 12)]["sch"]) == ("observed", 0)
+
+
+JHU_PHANTOM = "Converted from JHU database. Primary: True, Phantom: True"
+
+
+def test_jhu_phantom_zero_is_not_a_zero_week(b):
+    # ERI 2016: absent from a WHO annual report is not a reported zero
+    write(b.test_data, "jhu", [row("2016-01-01", "2016-12-31", sch=0, deaths=0, notes=JHU_PHANTOM),
+                               row("2016-03-07", "2016-03-13", sch=0, deaths=0, notes=JHU_PHANTOM),
+                               row("2017-01-01", "2017-12-31", sch=52, notes=JHU_PHANTOM)])
+    # an AI note quoting a JHU row's flags is not itself phantom
+    write(b.test_data, "ai", [row("2016-07-04", "2016-09-25", sch=0, deaths=0,
+                                  notes="Evidence type: Documented_Absence. JHU row says Phantom: True.")])
+    s, diag = build(b)
+    assert diag["phantom_zero_dropped"] == 2
+    assert {e["method"] for k, e in s.items() if k[0] == 2016} <= {"documented_zero", "assumed_zero"}
+    assert s[(2016, 30)]["method"] == "documented_zero"
+    assert year_total(s, 2017) == pytest.approx(52)     # positive phantom rows are kept

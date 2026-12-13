@@ -375,7 +375,8 @@ def load_country_rows(iso):
             continue
         btw.scope.national_codes = lambda _iso, _l=sorted(locs): _l
         try:
-            rows = btw.load_national_rows(iso, src, d)
+            rows = [r for r in btw.load_national_rows(iso, src, d)
+                    if not btw.jhu_phantom_zero(r)]
         finally:
             btw.scope.national_codes = orig
         for r in rows:
@@ -489,6 +490,7 @@ def build_rollups(part_rows, containment=None):
             "deaths": sum(deaths) if deaths else None,
             "conf": sum(r["conf"] for r in keep) / len(keep),
             "primary": all(r["primary"] for r in keep),
+            "phantom": False,   # phantom zero parts are dropped on load
             "cch": None, "deaths_raw": "", "src_name": keep[0]["src_name"],
             "src_index": sidx, "row_index": "",
             # place key from the part set: the engine chains cumulative reports
