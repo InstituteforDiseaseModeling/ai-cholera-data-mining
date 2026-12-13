@@ -44,7 +44,8 @@ Reading the weekly files:
   The national files fill weeks with no source as `assumed_zero` (`source` = `none`); drop
   those rows if you want only weeks backed by a source.
 - `disaggregation_method`: `observed` = reported for that week; `fourier_*` = a multi-week
-  total spread over its weeks with a seasonal template; `documented_zero` = a source states
+  total spread over its weeks with a seasonal template, or in proportion to the province's
+  weekly series (`fourier_province_curve`, district files only); `documented_zero` = a source states
   no cases; `inferred_zero` = an explicit zero without documented absence (e.g. JHU annual
   zeros), weaker evidence. Filter on
   it if you only want reported weekly counts.
