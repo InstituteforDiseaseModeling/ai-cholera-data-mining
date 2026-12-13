@@ -1,0 +1,143 @@
+"""National weekly builder (py/build_weekly_timeseries.py, 40-country path):
+one test per tier of the evidence ladder, and one per value rule fixed in the
+2026-12 cleanup. Synthetic rows in a temp data dir - never data/{ISO}/."""
+import csv
+import importlib.util
+import sys
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+PY = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PY))
+
+DATA_COLS = ["Index", "Location", "TL", "TR", "deaths", "sCh", "cCh", "CFR", "reporting_date",
+             "source_index", "source", "confidence_weight", "processing_notes", "source_database"]
+ISO = "AGO"
+FLAT = (np.full(52, 1 / 52), "country_k1")   # uniform seasonal template
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(f"{name}_test", PY / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def row(tl, tr, sch="", deaths="", conf=0.9, notes="", loc=f"AFR::{ISO}", source="Test source"):
+    return {"Location": loc, "TL": tl, "TR": tr, "sCh": sch, "deaths": deaths,
+            "confidence_weight": conf, "processing_notes": notes, "source": source}
+
+
+def write(data, src, rows, iso=ISO):
+    d = data / iso
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / f"cholera_data_{src}.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=DATA_COLS)
+        w.writeheader()
+        for i, r in enumerate(rows, start=1):
+            w.writerow({"Index": i, "source_index": i, "source_database": src.upper(), **r})
+
+
+JHU_PRIMARY = "Converted from JHU database. Primary: True, Phantom: False"
+JHU_NONPRIMARY = "Converted from JHU database. Primary: False, Phantom: False"
+
+
+@pytest.fixture()
+def b(tmp_path, monkeypatch):
+    m = _load("build_weekly_timeseries")
+    monkeypatch.setattr(m, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(m, "SERIES_END", date(2026, 12, 12))
+    m.test_data = tmp_path / "data"
+    return m
+
+
+def build(b, iso=ISO, **kw):
+    diag = {}
+    return b.process_country(iso, FLAT, diag, **kw), diag
+
+
+def wk(y, w):
+    return (y, w)
+
+
+def year_total(series, y):
+    return sum(e["sch"] or 0 for k, e in series.items() if k[0] == y)
+
+
+# ── one test per tier ────────────────────────────────────────────────────────
+
+def test_tier1_weekly_row_is_observed_on_its_midpoint_week(b):
+    # Sunday-Saturday reporting week: belongs to the ISO week holding 6 of its days
+    write(b.test_data, "who", [row("2024-06-02", "2024-06-08", sch=10, deaths=1)])
+    s, _ = build(b)
+    e = s[date(2024, 6, 5).isocalendar()[:2]]
+    assert (e["method"], e["sch"], e["deaths"], e["source"]) == ("observed", 10, 1, "WHO")
+
+
+def test_tier1_subweekly_rows_are_summed(b):
+    write(b.test_data, "ai", [row(f"2024-06-{d:02d}", f"2024-06-{d + 1:02d}", sch=2) for d in (3, 4, 5)])
+    s, _ = build(b)
+    e = s[(2024, 23)]
+    assert e["method"] == "observed" and e["sch"] == 6
+
+
+def test_tier2_aggregate_spread_with_template_keeps_total(b):
+    write(b.test_data, "jhu", [row("2010-01-01", "2010-12-31", sch=520, deaths=52, notes=JHU_PRIMARY)])
+    s, _ = build(b)
+    weeks10 = [e for k, e in s.items() if e["method"].startswith("fourier")]
+    assert len(weeks10) == 52
+    assert sum(e["sch"] for e in weeks10) == pytest.approx(520)
+    assert sum(e["deaths"] for e in weeks10) == pytest.approx(52)
+
+
+def test_tier2_residual_only_fills_empty_weeks(b):
+    write(b.test_data, "who", [row("2010-03-01", "2010-03-07", sch=100)])
+    write(b.test_data, "jhu", [row("2010-01-01", "2010-12-31", sch=520, notes=JHU_PRIMARY)])
+    s, _ = build(b)
+    assert s[(2010, 9)]["method"] == "observed" and s[(2010, 9)]["sch"] == 100
+    assert year_total(s, 2010) + (s.get((2011, 1), {}).get("sch") or 0) == pytest.approx(520)
+
+
+def test_tier2_documented_zero_fills_its_weeks(b):
+    write(b.test_data, "ai", [row("2015-01-05", "2015-03-01", sch=0, deaths=0,
+                                  notes="Evidence type: Documented_Absence from MoH report.")])
+    s, _ = build(b)
+    assert {e["method"] for k, e in s.items() if k[0] == 2015} == {"documented_zero"}
+
+
+def test_tier3_inferred_zero_fills_only_untouched_weeks(b):
+    write(b.test_data, "ai", [row("2015-01-05", "2015-03-01", sch=0, deaths=0,
+                                  notes="Evidence type: Inferred_Absence from gap analysis."),
+                              row("2015-02-02", "2015-02-08", sch=7)])
+    s, _ = build(b)
+    assert s[(2015, 6)]["method"] == "observed"
+    assert s[(2015, 2)]["method"] == "inferred_zero"
+    assert s[(2015, 2)]["confidence"] <= b.INFERRED_ZERO_MAX
+
+
+def test_assumed_zero_fills_old_gaps_only(b):
+    write(b.test_data, "who", [row("2015-01-05", "2015-01-11", sch=5),
+                               row("2020-01-06", "2020-01-12", sch=5)])
+    s, _ = build(b)
+    assert s[(2016, 10)]["method"] == "assumed_zero"
+    assert (2019, 40) not in s   # within ASSUMED_ZERO_LAG_WEEKS of the last observation
+
+
+# ── value rules (2026-12 cleanup) ────────────────────────────────────────────
+
+def test_jhu_nonprimary_total_inside_longer_primary_is_dropped(b):
+    # ZAF 2002: a non-primary Jan-May total (28,000) inside the primary annual
+    # (10,004) is a restatement, not finer evidence.
+    write(b.test_data, "jhu", [
+        row("2002-01-01", "2002-12-31", sch=10004, notes=JHU_PRIMARY),
+        row("2002-01-01", "2002-05-30", sch=28000, notes=JHU_NONPRIMARY),
+        row("2002-07-01", "2002-07-07", sch=40, notes=JHU_NONPRIMARY),   # weekly detail: kept
+    ])
+    s, diag = build(b)
+    assert diag["jhu_nonprimary_dropped"] == 1
+    assert s[(2002, 27)]["method"] == "observed" and s[(2002, 27)]["sch"] == 40
+    total = year_total(s, 2002) + (s.get((2003, 1), {}).get("sch") or 0)
+    assert total == pytest.approx(10004)

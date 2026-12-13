@@ -397,6 +397,42 @@ def _midpoint_week(r):
     return (r["tl"] + (r["tr"] - r["tl"]) / 2).isocalendar()[:2]
 
 
+def _half_open_end(r):
+    """End of [TL, TR] as a half-open interval, so TR = TL + 1 daily rows chain
+    without overlapping."""
+    return max(r["tr"], r["tl"] + timedelta(days=1))
+
+
+def jhu_nonprimary_duplicate(r, jhu_primary):
+    """
+    True when r is a JHU "Primary: False" row that restates primary JHU rows.
+
+    JHU flags the reports it did not select for a place and period as
+    non-primary. Such a row is a duplicate when one primary JHU row covers at
+    least half of it and
+      - r is a multi-week total (span > 7 days), whatever the primary's span.
+        A shorter non-primary total inside a longer primary one is a restatement
+        of the same period, not finer evidence: ZAF's Jan-May 2002 row (28,000)
+        inside the primary 2002 annual (10,004; NDoH 16,394) made 2002 28,994,
+        and AGO's 2007-05-10..12-31 row carried the whole 2007 annual (18,422).
+      - or r is weekly or shorter and the primary row is of comparable span
+        (within 2x). A primary ANNUAL row does not make non-primary WEEKLY rows
+        duplicates: they are the only weekly detail.
+    """
+    if r["source"] != "JHU" or r["primary"]:
+        return False
+    span = max(r["span"], 1)
+    length = (_half_open_end(r) - r["tl"]).days
+    for p in jhu_primary:
+        overlap = (min(_half_open_end(p), _half_open_end(r)) - max(p["tl"], r["tl"])).days
+        if overlap < 0.5 * length:
+            continue
+        p_span = max(p["span"], 1)
+        if r["span"] > 7 or (p_span <= 2 * span and span <= 2 * p_span):
+            return True
+    return False
+
+
 def _sum_subweekly(rows):
     """
     Collapse sub-weekly rows (span < 6 days) of ONE source into per-ISO-week
@@ -566,29 +602,10 @@ def process_country(iso, template_info, diag=None, zero_coverage=True):
             r["span"] = (r["tr"] - r["tl"]).days
             rows.append(r)
 
-    # JHU marks duplicate reports it did not select as "Primary: False". Where a
-    # primary JHU row covers the same period, the non-primary one is a restated
-    # duplicate: AGO's non-primary 2007-05-10..12-31 row carries the full 2007
-    # annual total (18,422) and, being finer than the annual row, doubled 2007.
-    # Only a primary row of comparable span (within 2x) covering at least half
-    # of the non-primary row makes it a duplicate; a primary ANNUAL row does not
-    # make non-primary WEEKLY rows duplicates - they are the only weekly detail.
+    # JHU non-primary rows restating primary JHU rows (jhu_nonprimary_duplicate).
     jhu_primary = [r for r in rows if r["source"] == "JHU" and r["primary"]]
-
-    def _end(x):   # half-open end, so TR = TL + 1 daily rows chain without overlap
-        return max(x["tr"], x["tl"] + timedelta(days=1))
-
-    def _dup_of_primary(r):
-        span = max(r["span"], 1)
-        for p in jhu_primary:
-            ov = (min(_end(p), _end(r)) - max(p["tl"], r["tl"])).days
-            if ov >= 0.5 * (_end(r) - r["tl"]).days and max(p["span"], 1) <= 2 * span \
-                    and span <= 2 * max(p["span"], 1):
-                return True
-        return False
     n_before = len(rows)
-    rows = [r for r in rows if not (r["source"] == "JHU" and not r["primary"]
-                                    and _dup_of_primary(r))]
+    rows = [r for r in rows if not jhu_nonprimary_duplicate(r, jhu_primary)]
     diag["jhu_nonprimary_dropped"] = n_before - len(rows)
 
     def entry(key, sch, deaths, source, conf, method, origin=None, chain=None):
@@ -1002,16 +1019,9 @@ def process_country_typed(iso, diag):
 
     # Same JHU non-primary de-duplication as the 40-country path.
     jhu_primary = [r for r in rows if r["source"] == "JHU" and r["primary"]]
-    def _end(x):
-        return max(x["tr"], x["tl"] + timedelta(days=1))
-    def _dup(r):
-        span = max(r["span"], 1)
-        return any((min(_end(p), _end(r)) - max(p["tl"], r["tl"])).days >= 0.5 * (_end(r) - r["tl"]).days
-                   and max(p["span"], 1) <= 2 * span and span <= 2 * max(p["span"], 1)
-                   for p in jhu_primary)
     kept = []
     for r in rows:
-        if r["source"] == "JHU" and not r["primary"] and _dup(r):
+        if jhu_nonprimary_duplicate(r, jhu_primary):
             hold(r, "sCh", r["sch"] if r["has_count"] else "", "JHU non-primary duplicate of a primary row")
             diag["jhu_nonprimary_dropped"] += 1
         else:
