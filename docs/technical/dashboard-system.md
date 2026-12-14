@@ -71,7 +71,7 @@ ids of the tabs that remain did not change):
 
 | Tab | id | Holds |
 |---|---|---|
-| Methods | `about-methods` | Methods sections 1-7 under a contents list. Section 2 holds the agent diagram and each agent's role (the Agents tab until 2026-12-12), section 6 the national weekly series, section 7 the province and district series. |
+| Methods | `about-methods` | Methods sections 1-8 under a summary table and a contents list. Section 2 holds the agent diagram and a table of each agent's role (the Agents tab until 2026-12-12), section 6 the national weekly series, section 7 the province and district series, section 8 the limitations (`methods-limitations`). |
 | Country Status | `country-status` | The default tab: the 40-country table and the pilot section (`py/generate_country_status_page.py`; the same section is on `dashboard/country_status.html`). |
 | Data Coverage | `data-coverage` | Coverage by source (bar plot and summary statistics), the national and subnational coverage heatmaps, and the per-country coverage timelines (the Data Coverage, Data Heatmaps and Data Timelines tabs until 2026-12-12). |
 | Source Metadata | `source-metadata` | The AI layer's sources (`metadata_ai.csv`) by country. |
